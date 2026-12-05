@@ -1,0 +1,21 @@
+<resources>
+    <string name="app_name">GST Client Manager by Anvik</string>
+    <string name="brand_full_title">GST CLIENT MANAGER BY ANVIK</string>
+    <string name="brand_tagline">Professional Accounting &amp; GST Compliance Solutions</string>
+
+    <string name="nav_dashboard">Dashboard</string>
+    <string name="nav_clients">Clients</string>
+    <string name="nav_notes">Notes</string>
+    <string name="nav_backup">Backup</string>
+    <string name="nav_settings">Settings</string>
+
+    <string name="notes_screen_title">MY NOTES</string>
+    <string name="backup_screen_title">BACKUP &amp; EXPORT</string>
+    <string name="eway_section_title">E-WAY BILL PORTAL LOGIN</string>
+    <string name="monthly_tracker_title">MONTHLY GST RETURN TRACKER</string>
+
+    <string name="about_description">A professional client management application designed to simplify GST compliance tracking and client record management for accountants, tax professionals and businesses.</string>
+    <string name="about_developer_name">ANVIK</string>
+    <string name="about_developer_tagline">Professional Accounting &amp; GST Compliance Solutions.</string>
+    <string name="about_disclaimer">This application is an independent GST client management and compliance tracking tool. It is not affiliated with, endorsed by, or operated by GSTN or the Government of India. GST returns are not filed automatically through this application.</string>
+</resources>

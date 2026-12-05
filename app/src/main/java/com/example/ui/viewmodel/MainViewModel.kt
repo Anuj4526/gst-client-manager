@@ -1,0 +1,243 @@
+package com.example.ui.viewmodel
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.AppContainer
+import com.example.data.preferences.AppPreferencesDataStore
+import com.example.data.preferences.AppSecurityPreferences
+import com.example.data.repository.GstRepository
+import com.example.domain.model.ClientModel
+import com.example.domain.model.ClientStatus
+import com.example.domain.model.DashboardMetrics
+import com.example.domain.model.FinancialYearHelper
+import com.example.domain.model.NoteModel
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+enum class ClientFilterMode(val label: String) {
+    ALL("All"),
+    ACTIVE("Active"),
+    INACTIVE("Inactive")
+}
+
+enum class NoteFilterMode(val label: String) {
+    ALL("All Notes"),
+    GENERAL("General"),
+    CLIENT_LINKED("Client Linked")
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class MainViewModel(
+    private val repository: GstRepository,
+    private val preferences: AppPreferencesDataStore
+) : ViewModel() {
+
+    private val _selectedDashboardFy = MutableStateFlow(FinancialYearHelper.currentFinancialYear())
+    val selectedDashboardFy: StateFlow<String> = _selectedDashboardFy.asStateFlow()
+
+    private val _selectedDashboardMonthIndex = MutableStateFlow<Int?>(FinancialYearHelper.currentFiscalMonthIndex())
+    val selectedDashboardMonthIndex: StateFlow<Int?> = _selectedDashboardMonthIndex.asStateFlow()
+
+    private val _clientSearchQuery = MutableStateFlow("")
+    val clientSearchQuery: StateFlow<String> = _clientSearchQuery.asStateFlow()
+
+    private val _clientFilterMode = MutableStateFlow(ClientFilterMode.ALL)
+    val clientFilterMode: StateFlow<ClientFilterMode> = _clientFilterMode.asStateFlow()
+
+    private val _noteSearchQuery = MutableStateFlow("")
+    val noteSearchQuery: StateFlow<String> = _noteSearchQuery.asStateFlow()
+
+    private val _noteFilterMode = MutableStateFlow(NoteFilterMode.ALL)
+    val noteFilterMode: StateFlow<NoteFilterMode> = _noteFilterMode.asStateFlow()
+
+    private val _isAppUnlocked = MutableStateFlow(false)
+    val isAppUnlocked: StateFlow<Boolean> = _isAppUnlocked.asStateFlow()
+
+    val securityPrefs: StateFlow<AppSecurityPreferences> = preferences.securityPreferences
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSecurityPreferences())
+
+    val allClients: StateFlow<List<ClientModel>> = repository.observeAllClients()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val dashboardMetrics: StateFlow<DashboardMetrics> = combine(
+        _selectedDashboardFy,
+        _selectedDashboardMonthIndex
+    ) { fy, monthIdx -> fy to monthIdx }
+        .flatMapLatest { (fy, monthIdx) ->
+            repository.observeDashboardMetrics(fy, monthIdx)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardMetrics())
+
+    val filteredClients: StateFlow<List<ClientModel>> = combine(
+        allClients,
+        _clientSearchQuery,
+        _clientFilterMode
+    ) { clients, query, filter ->
+        val q = query.trim().lowercase()
+        clients.filter { client ->
+            val matchesFilter = when (filter) {
+                ClientFilterMode.ALL -> true
+                ClientFilterMode.ACTIVE -> client.status == ClientStatus.ACTIVE
+                ClientFilterMode.INACTIVE -> client.status == ClientStatus.INACTIVE
+            }
+            val matchesQuery = q.isEmpty() ||
+                client.clientName.lowercase().contains(q) ||
+                client.tradeName.lowercase().contains(q)
+            matchesFilter && matchesQuery
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val allNotes: StateFlow<List<NoteModel>> = repository.observeAllNotesWithClient()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val filteredNotes: StateFlow<List<NoteModel>> = combine(
+        allNotes,
+        _noteSearchQuery,
+        _noteFilterMode
+    ) { notes, query, filter ->
+        val q = query.trim().lowercase()
+        notes.filter { note ->
+            val matchesFilter = when (filter) {
+                NoteFilterMode.ALL -> true
+                NoteFilterMode.GENERAL -> note.clientId == null
+                NoteFilterMode.CLIENT_LINKED -> note.clientId != null
+            }
+            val matchesQuery = q.isEmpty() ||
+                note.title.lowercase().contains(q) ||
+                note.description.lowercase().contains(q) ||
+                (note.linkedClientName?.lowercase()?.contains(q) == true)
+            matchesFilter && matchesQuery
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun selectDashboardFinancialYear(fy: String) {
+        _selectedDashboardFy.value = fy
+        viewModelScope.launch { preferences.setSelectedFinancialYear(fy) }
+    }
+
+    fun selectDashboardMonth(monthIndex: Int?) {
+        _selectedDashboardMonthIndex.value = monthIndex
+    }
+
+    fun updateClientSearch(query: String) {
+        _clientSearchQuery.value = query
+    }
+
+    fun updateClientFilter(mode: ClientFilterMode) {
+        _clientFilterMode.value = mode
+    }
+
+    fun updateNoteSearch(query: String) {
+        _noteSearchQuery.value = query
+    }
+
+    fun updateNoteFilter(mode: NoteFilterMode) {
+        _noteFilterMode.value = mode
+    }
+
+    fun saveClient(
+        id: Long = 0L,
+        clientName: String,
+        tradeName: String,
+        status: ClientStatus,
+        onSaved: (Long) -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            val savedId = repository.saveClient(
+                id = id,
+                clientName = clientName,
+                tradeName = tradeName,
+                status = status
+            )
+            onSaved(savedId)
+        }
+    }
+
+    fun toggleClientStatus(client: ClientModel) {
+        viewModelScope.launch {
+            val next = if (client.status == ClientStatus.ACTIVE) ClientStatus.INACTIVE else ClientStatus.ACTIVE
+            repository.updateClientStatus(client.id, next)
+        }
+    }
+
+    fun deleteClient(clientId: Long) {
+        viewModelScope.launch {
+            repository.deleteClient(clientId)
+        }
+    }
+
+    fun saveNote(
+        id: Long = 0L,
+        title: String,
+        description: String,
+        clientId: Long?,
+        onSaved: () -> Unit = {}
+    ) {
+        viewModelScope.launch {
+            repository.saveNote(
+                id = id,
+                title = title,
+                description = description,
+                clientId = clientId
+            )
+            onSaved()
+        }
+    }
+
+    fun deleteNote(noteId: Long) {
+        viewModelScope.launch {
+            repository.deleteNote(noteId)
+        }
+    }
+
+    fun setSecurityPin(pin: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            preferences.setSecurityPin(pin)
+            onDone()
+        }
+    }
+
+    fun verifySecurityPin(pin: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val valid = preferences.verifySecurityPin(pin)
+            if (valid) {
+                _isAppUnlocked.value = true
+            }
+            onResult(valid)
+        }
+    }
+
+    fun clearSecurityPin(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            preferences.clearSecurityPin()
+            onDone()
+        }
+    }
+
+    fun setRequirePinOnLaunch(enabled: Boolean) {
+        viewModelScope.launch { preferences.setRequirePinOnLaunch(enabled) }
+    }
+
+    fun setRequirePinForReturnUnlock(enabled: Boolean) {
+        viewModelScope.launch { preferences.setRequirePinForReturnUnlock(enabled) }
+    }
+
+    fun setRequirePinForPasswordView(enabled: Boolean) {
+        viewModelScope.launch { preferences.setRequirePinForPasswordView(enabled) }
+    }
+
+    class Factory(private val container: AppContainer) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return MainViewModel(container.repository, container.preferences) as T
+        }
+    }
+}

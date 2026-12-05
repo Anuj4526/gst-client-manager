@@ -1,0 +1,6 @@
+{
+  "name": "GST Client Manager by Anvik",
+  "description": "Offline-first GST client management, monthly GSTR-1/GSTR-3B compliance tracking, encrypted portal credentials, notes, and local Excel/CSV/encrypted backup.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -4,17 +4,27 @@ import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.ui.auth.signOutFromFirebase
 import com.example.ui.navigation.GstManagerNavRoot
 import com.example.ui.screens.AppPinLockScreen
+import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.GstManagerTheme
 import com.example.ui.viewmodel.MainViewModel
+import com.google.firebase.Firebase
+import com.google.firebase.auth.FirebaseAuth
+import com.google.firebase.auth.auth
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -25,29 +35,67 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             GstManagerTheme {
-                val mainViewModel: MainViewModel = viewModel(
-                    factory = MainViewModel.Factory(appContainer)
-                )
-                val securityPrefs by mainViewModel.securityPrefs.collectAsStateWithLifecycle()
-                val isAppUnlocked by mainViewModel.isAppUnlocked.collectAsStateWithLifecycle()
+                val auth = remember { Firebase.auth }
+                val scope = rememberCoroutineScope()
+                var currentUser by remember { mutableStateOf(auth.currentUser) }
                 var splashFinished by remember { mutableStateOf(false) }
+
+                DisposableEffect(auth) {
+                    val listener = FirebaseAuth.AuthStateListener { firebaseAuth ->
+                        currentUser = firebaseAuth.currentUser
+                    }
+                    auth.addAuthStateListener(listener)
+                    onDispose {
+                        auth.removeAuthStateListener(listener)
+                    }
+                }
 
                 when {
                     !splashFinished -> {
                         SplashScreen(onFinished = { splashFinished = true })
                     }
-                    securityPrefs.requirePinOnLaunch && !isAppUnlocked -> {
-                        AppPinLockScreen(
-                            onVerifyPin = { pin, onResult ->
-                                mainViewModel.verifySecurityPin(pin, onResult)
+                    currentUser == null -> {
+                        AuthScreen(
+                            onSignedIn = { user ->
+                                currentUser = user
                             }
                         )
                     }
                     else -> {
-                        GstManagerNavRoot(
-                            appContainer = appContainer,
-                            mainViewModel = mainViewModel
-                        )
+                        val user = currentUser!!
+                        key(user.uid) {
+                            val mainViewModel: MainViewModel = viewModel(
+                                key = "main_${user.uid}",
+                                factory = MainViewModel.Factory(appContainer)
+                            )
+                            val securityPrefs by mainViewModel.securityPrefs.collectAsStateWithLifecycle()
+                            val isAppUnlocked by mainViewModel.isAppUnlocked.collectAsStateWithLifecycle()
+
+                            LaunchedEffect(user.uid) {
+                                mainViewModel.syncUserProfile(user)
+                            }
+
+                            if (securityPrefs.requirePinOnLaunch && !isAppUnlocked) {
+                                AppPinLockScreen(
+                                    onVerifyPin = { pin, onResult ->
+                                        mainViewModel.verifySecurityPin(pin, onResult)
+                                    }
+                                )
+                            } else {
+                                GstManagerNavRoot(
+                                    appContainer = appContainer,
+                                    mainViewModel = mainViewModel,
+                                    userUid = user.uid,
+                                    userDisplayName = user.displayName.orEmpty(),
+                                    userEmail = user.email.orEmpty(),
+                                    onSignOut = {
+                                        scope.launch {
+                                            signOutFromFirebase(this@MainActivity)
+                                        }
+                                    }
+                                )
+                            }
+                        }
                     }
                 }
             }

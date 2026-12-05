@@ -153,7 +153,7 @@ object FinancialYearHelper {
 }
 
 data class ClientModel(
-    val id: Long = 0L,
+    val id: String = "",
     val clientName: String,
     val tradeName: String,
     val status: ClientStatus = ClientStatus.ACTIVE,
@@ -162,8 +162,8 @@ data class ClientModel(
 )
 
 data class GstReturnRecord(
-    val id: Long = 0L,
-    val clientId: Long,
+    val id: String = "",
+    val clientId: String,
     val financialYear: String,
     val monthIndex: Int,
     val returnType: ReturnType,
@@ -176,10 +176,10 @@ data class GstReturnRecord(
 )
 
 data class NoteModel(
-    val id: Long = 0L,
+    val id: String = "",
     val title: String,
     val description: String,
-    val clientId: Long? = null,
+    val clientId: String? = null,
     val linkedClientName: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()

@@ -68,7 +68,7 @@ object AppRoutes {
     const val ABOUT = "about"
     const val PRIVACY_POLICY = "privacy_policy"
 
-    fun clientProfile(clientId: Long): String = "client_profile/$clientId"
+    fun clientProfile(clientId: String): String = "client_profile/$clientId"
 }
 
 private data class MainNavTab(
@@ -89,10 +89,17 @@ private val mainTabs = listOf(
 @Composable
 fun GstManagerNavRoot(
     appContainer: AppContainer,
-    mainViewModel: MainViewModel
+    mainViewModel: MainViewModel,
+    userUid: String,
+    userDisplayName: String,
+    userEmail: String,
+    onSignOut: () -> Unit
 ) {
     val navController = rememberNavController()
-    val backupViewModel: BackupViewModel = viewModel(factory = BackupViewModel.Factory(appContainer))
+    val backupViewModel: BackupViewModel = viewModel(
+        key = "backup_$userUid",
+        factory = BackupViewModel.Factory(appContainer)
+    )
 
     val backStackEntry by navController.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -209,6 +216,9 @@ fun GstManagerNavRoot(
                         composable(AppRoutes.SETTINGS) {
                             SettingsScreen(
                                 viewModel = mainViewModel,
+                                userDisplayName = userDisplayName,
+                                userEmail = userEmail,
+                                onSignOut = onSignOut,
                                 onNavigateToBackup = { navigateTopTab(AppRoutes.BACKUP) },
                                 onNavigateToAbout = { navController.navigate(AppRoutes.ABOUT) },
                                 onNavigateToPrivacyPolicy = { navController.navigate(AppRoutes.PRIVACY_POLICY) }
@@ -217,11 +227,11 @@ fun GstManagerNavRoot(
 
                         composable(
                             route = AppRoutes.CLIENT_PROFILE,
-                            arguments = listOf(navArgument("clientId") { type = NavType.LongType })
+                            arguments = listOf(navArgument("clientId") { type = NavType.StringType })
                         ) { entry ->
-                            val clientId = entry.arguments?.getLong("clientId") ?: 0L
+                            val clientId = entry.arguments?.getString("clientId").orEmpty()
                             val profileVm: ClientProfileViewModel = viewModel(
-                                key = "client_profile_$clientId",
+                                key = "client_profile_${userUid}_$clientId",
                                 factory = ClientProfileViewModel.Factory(clientId, appContainer)
                             )
                             ClientProfileScreen(

@@ -93,7 +93,7 @@ fun NotesScreen(
                     Column {
                         Text("MY NOTES", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "${allNotes.size} saved offline  •  Included in backups",
+                            text = "${allNotes.size} synced with Firebase Cloud  •  Included in exports",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.8f)
                         )
@@ -212,7 +212,7 @@ fun NotesScreen(
             },
             onSave = { title, description, clientId ->
                 viewModel.saveNote(
-                    id = editingNote?.id ?: 0L,
+                    id = editingNote?.id ?: "",
                     title = title,
                     description = description,
                     clientId = clientId
@@ -356,7 +356,7 @@ private fun AddEditNoteDialog(
     initialNote: NoteModel?,
     clients: List<ClientModel>,
     onDismiss: () -> Unit,
-    onSave: (title: String, description: String, clientId: Long?) -> Unit
+    onSave: (title: String, description: String, clientId: String?) -> Unit
 ) {
     var title by remember { mutableStateOf(initialNote?.title ?: "") }
     var description by remember { mutableStateOf(initialNote?.description ?: "") }

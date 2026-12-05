@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.filled.Logout
+import androidx.compose.material.icons.filled.AccountCircle
+import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Lock
@@ -23,6 +26,9 @@ import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -33,6 +39,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -69,6 +76,9 @@ private enum class SettingsPinPurpose {
 @Composable
 fun SettingsScreen(
     viewModel: MainViewModel,
+    userDisplayName: String,
+    userEmail: String,
+    onSignOut: () -> Unit,
     onNavigateToBackup: () -> Unit,
     onNavigateToAbout: () -> Unit,
     onNavigateToPrivacyPolicy: () -> Unit
@@ -82,6 +92,7 @@ fun SettingsScreen(
 
     var showPinSetupDialog by remember { mutableStateOf(false) }
     var pendingPinVerifyPurpose by remember { mutableStateOf<SettingsPinPurpose?>(null) }
+    var showSignOutConfirm by remember { mutableStateOf(false) }
 
     Scaffold(
         topBar = {
@@ -131,12 +142,54 @@ fun SettingsScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Offline Room DB  •  AES-256-GCM Keystore",
+                                text = "Firebase Cloud Firestore  •  Offline Sync",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = TealSuccess
                             )
                         }
                     }
+                }
+            }
+
+            // Firebase Cloud Account & Sign Out
+            item {
+                SettingsSectionCard(title = "Cloud Account & Sync", icon = Icons.Filled.CloudDone) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.AccountCircle,
+                            contentDescription = "Google Account",
+                            tint = SkyBluePrimary,
+                            modifier = Modifier.size(30.dp)
+                        )
+                        Spacer(Modifier.width(12.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = userDisplayName.ifBlank { "Signed-in Google Account" },
+                                style = MaterialTheme.typography.bodyLarge,
+                                fontWeight = FontWeight.Medium,
+                                color = MaterialTheme.colorScheme.onSurface
+                            )
+                            Text(
+                                text = userEmail.ifBlank { "Firebase Cloud Sync Active" },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    HorizontalDivider()
+                    SettingsNavRow(
+                        icon = Icons.AutoMirrored.Filled.Logout,
+                        title = "Sign Out",
+                        subtitle = "Switch Google account on this device",
+                        tint = DangerRed,
+                        testTag = "settings_sign_out_row",
+                        onClick = { showSignOutConfirm = true }
+                    )
                 }
             }
 
@@ -197,7 +250,7 @@ fun SettingsScreen(
                     SettingsNavRow(
                         icon = Icons.Filled.SaveAlt,
                         title = "Local Backup & Export",
-                        subtitle = "${clients.size} clients, ${notes.size} notes stored offline",
+                        subtitle = "${clients.size} clients, ${notes.size} notes synced to cloud",
                         testTag = "settings_open_backup_row",
                         onClick = onNavigateToBackup
                     )
@@ -262,6 +315,31 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { pendingPinVerifyPurpose = null }
+        )
+    }
+
+    if (showSignOutConfirm) {
+        AlertDialog(
+            onDismissRequest = { showSignOutConfirm = false },
+            title = { Text("Sign Out?") },
+            text = {
+                Text("Your GST clients, monthly returns, and notes remain safely stored in Firebase Cloud Firestore. Sign back in anytime with Google to access them.")
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showSignOutConfirm = false
+                        onSignOut()
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
+                    modifier = Modifier.testTag("confirm_sign_out_button")
+                ) {
+                    Text("Sign Out")
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showSignOutConfirm = false }) { Text("Cancel") }
+            }
         )
     }
 }

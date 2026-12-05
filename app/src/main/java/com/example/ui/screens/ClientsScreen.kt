@@ -76,7 +76,7 @@ fun ClientsScreen(
     viewModel: MainViewModel,
     openAddDialogImmediately: Boolean = false,
     onConsumeAddDialogTrigger: () -> Unit = {},
-    onOpenClientProfile: (Long) -> Unit
+    onOpenClientProfile: (String) -> Unit
 ) {
     val clients by viewModel.filteredClients.collectAsStateWithLifecycle()
     val allClients by viewModel.allClients.collectAsStateWithLifecycle()
@@ -221,7 +221,7 @@ fun ClientsScreen(
             },
             onSave = { name, tradeName, status ->
                 viewModel.saveClient(
-                    id = editingClient?.id ?: 0L,
+                    id = editingClient?.id ?: "",
                     clientName = name,
                     tradeName = tradeName,
                     status = status

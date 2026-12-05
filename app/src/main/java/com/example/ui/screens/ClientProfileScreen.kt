@@ -49,6 +49,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -123,6 +124,14 @@ fun ClientProfileScreen(
     val returnsForYear by viewModel.returnsForYear.collectAsStateWithLifecycle()
     val clientNotes by viewModel.clientNotes.collectAsStateWithLifecycle()
     val securityPrefs by viewModel.securityPrefs.collectAsStateWithLifecycle()
+    val syncError by viewModel.syncErrorMessage.collectAsStateWithLifecycle()
+
+    LaunchedEffect(syncError) {
+        syncError?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearSyncError()
+        }
+    }
 
     var showFyDropdown by remember { mutableStateOf(false) }
     var showEditClientDialog by remember { mutableStateOf(false) }
@@ -503,7 +512,7 @@ fun ClientProfileScreen(
                 onSave = { title, description ->
                     val isNew = editingNote == null
                     viewModel.saveClientNote(
-                        id = editingNote?.id ?: 0L,
+                        id = editingNote?.id ?: "",
                         title = title,
                         description = description
                     ) {

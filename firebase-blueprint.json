@@ -1,0 +1,185 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile document for GST Client Manager.",
+      "type": "object",
+      "properties": {
+        "displayName": {
+          "type": "string",
+          "description": "User's Google display name (0-100 chars)."
+        },
+        "email": {
+          "type": "string",
+          "description": "User's Google email address (0-200 chars)."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the user profile was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the user profile was last updated."
+        }
+      },
+      "required": ["displayName", "email", "createdAt", "updatedAt"]
+    },
+    "Client": {
+      "title": "Client",
+      "description": "A GST client managed by the authenticated user.",
+      "type": "object",
+      "properties": {
+        "clientName": {
+          "type": "string",
+          "description": "Legal or primary client name (1-150 chars)."
+        },
+        "tradeName": {
+          "type": "string",
+          "description": "Optional business trade name (0-150 chars)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["ACTIVE", "INACTIVE"],
+          "description": "Client active or inactive status."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the client was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the client was last updated."
+        }
+      },
+      "required": ["clientName", "tradeName", "status", "createdAt", "updatedAt"]
+    },
+    "GstReturn": {
+      "title": "GstReturn",
+      "description": "Monthly GSTR-1 or GSTR-3B filing status record for a specific client and financial year.",
+      "type": "object",
+      "properties": {
+        "clientId": {
+          "type": "string",
+          "description": "Parent client document ID (immutable)."
+        },
+        "financialYear": {
+          "type": "string",
+          "description": "Financial year identifier such as 2026-27 (immutable)."
+        },
+        "monthIndex": {
+          "type": "integer",
+          "description": "Fiscal month index from 0 (April) to 11 (March) (immutable)."
+        },
+        "returnType": {
+          "type": "string",
+          "enum": ["GSTR_1", "GSTR_3B"],
+          "description": "GST return type (immutable)."
+        },
+        "filingStatus": {
+          "type": "string",
+          "enum": ["FILED", "PENDING", "NOT_APPLICABLE"],
+          "description": "Current filing status."
+        },
+        "actualFilingDate": {
+          "type": "string",
+          "description": "ISO date (yyyy-MM-dd) when return was filed, or empty string."
+        },
+        "taxPeriod": {
+          "type": "string",
+          "description": "Display label for the tax period such as April 2026."
+        },
+        "remarks": {
+          "type": "string",
+          "description": "Optional filing remarks or notes (0-500 chars)."
+        },
+        "locked": {
+          "type": "boolean",
+          "description": "Whether this filed return is locked behind PIN verification."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the return record was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the return record was last updated."
+        }
+      },
+      "required": [
+        "clientId",
+        "financialYear",
+        "monthIndex",
+        "returnType",
+        "filingStatus",
+        "actualFilingDate",
+        "taxPeriod",
+        "remarks",
+        "locked",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Note": {
+      "title": "Note",
+      "description": "General or client-specific note/narration for monthly amendments and follow-ups.",
+      "type": "object",
+      "properties": {
+        "title": {
+          "type": "string",
+          "description": "Short note title (1-200 chars)."
+        },
+        "description": {
+          "type": "string",
+          "description": "Detailed narration or follow-up instructions (0-2000 chars)."
+        },
+        "clientId": {
+          "type": "string",
+          "description": "Optional linked client document ID when tied to a specific client."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the note was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the note was last updated."
+        }
+      },
+      "required": ["title", "description", "createdAt", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Owner-only user profile document keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/clients/{clientId}": {
+      "schema": {
+        "$ref": "#/entities/Client"
+      },
+      "description": "Owner-only collection of GST clients managed by the user."
+    },
+    "/users/{userId}/gst_returns/{returnId}": {
+      "schema": {
+        "$ref": "#/entities/GstReturn"
+      },
+      "description": "Owner-only collection of monthly GSTR-1 and GSTR-3B return status records."
+    },
+    "/users/{userId}/notes/{noteId}": {
+      "schema": {
+        "$ref": "#/entities/Note"
+      },
+      "description": "Owner-only collection of general and client-linked notes/narrations."
+    }
+  }
+}

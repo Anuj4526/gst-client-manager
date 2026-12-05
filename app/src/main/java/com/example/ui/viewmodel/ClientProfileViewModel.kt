@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -14,18 +15,21 @@ import com.example.domain.model.FinancialYearHelper
 import com.example.domain.model.GstReturnRecord
 import com.example.domain.model.NoteModel
 import com.example.domain.model.ReturnType
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class ClientProfileViewModel(
-    private val clientId: Long,
+    private val clientId: String,
     private val repository: GstRepository,
     private val preferences: AppPreferencesDataStore
 ) : ViewModel() {
@@ -33,18 +37,37 @@ class ClientProfileViewModel(
     private val _selectedFinancialYear = MutableStateFlow(FinancialYearHelper.currentFinancialYear())
     val selectedFinancialYear: StateFlow<String> = _selectedFinancialYear.asStateFlow()
 
+    private val _syncErrorMessage = MutableStateFlow<String?>(null)
+    val syncErrorMessage: StateFlow<String?> = _syncErrorMessage.asStateFlow()
+
     val client: StateFlow<ClientModel?> = repository.observeClientById(clientId)
+        .catch { e ->
+            handleFlowException("observeClientById", e)
+            emit(null)
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     val returnsForYear: StateFlow<List<GstReturnRecord>> = _selectedFinancialYear
         .flatMapLatest { fy -> repository.observeReturnsForClientYear(clientId, fy) }
+        .catch { e ->
+            handleFlowException("observeReturnsForClientYear", e)
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val clientNotes: StateFlow<List<NoteModel>> = repository.observeNotesForClient(clientId)
+        .catch { e ->
+            handleFlowException("observeNotesForClient", e)
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val securityPrefs: StateFlow<AppSecurityPreferences> = preferences.securityPreferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSecurityPreferences())
+
+    fun clearSyncError() {
+        _syncErrorMessage.value = null
+    }
 
     fun selectFinancialYear(fy: String) {
         _selectedFinancialYear.value = fy
@@ -62,13 +85,16 @@ class ClientProfileViewModel(
                 clientName = clientName,
                 tradeName = tradeName,
                 status = status
-            )
-            onDone()
+            ).onSuccess {
+                onDone()
+            }.onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to update client."
+            }
         }
     }
 
     fun saveClientNote(
-        id: Long = 0L,
+        id: String = "",
         title: String,
         description: String,
         onDone: () -> Unit = {}
@@ -79,28 +105,38 @@ class ClientProfileViewModel(
                 title = title,
                 description = description,
                 clientId = clientId
-            )
-            onDone()
+            ).onSuccess {
+                onDone()
+            }.onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to save note."
+            }
         }
     }
 
-    fun deleteClientNote(noteId: Long) {
+    fun deleteClientNote(noteId: String) {
         viewModelScope.launch {
-            repository.deleteNote(noteId)
+            repository.deleteNote(noteId).onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to delete note."
+            }
         }
     }
 
     fun toggleStatus(current: ClientStatus) {
         viewModelScope.launch {
             val next = if (current == ClientStatus.ACTIVE) ClientStatus.INACTIVE else ClientStatus.ACTIVE
-            repository.updateClientStatus(clientId, next)
+            repository.updateClientStatus(clientId, next).onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to update client status."
+            }
         }
     }
 
     fun deleteClient(onDeleted: () -> Unit) {
         viewModelScope.launch {
-            repository.deleteClient(clientId)
-            onDeleted()
+            repository.deleteClient(clientId).onSuccess {
+                onDeleted()
+            }.onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to delete client."
+            }
         }
     }
 
@@ -186,8 +222,27 @@ class ClientProfileViewModel(
         }
     }
 
+    private fun handleFlowException(source: String, e: Throwable) {
+        val rootCause = if (e is CancellationException) e.cause else e
+        if (rootCause is FirebaseFirestoreException) {
+            Log.e("ClientProfileViewModel", "Firestore stream error in $source: ${rootCause.code}", rootCause)
+            _syncErrorMessage.value = when (rootCause.code) {
+                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                    "Cloud access denied. Please sign in again."
+                FirebaseFirestoreException.Code.UNAVAILABLE ->
+                    "Offline mode active. Changes will sync automatically when online."
+                else -> "Cloud sync error: ${rootCause.localizedMessage ?: rootCause.code.name}"
+            }
+        } else if (e is CancellationException) {
+            throw e
+        } else {
+            Log.e("ClientProfileViewModel", "Unexpected stream error in $source", e)
+            _syncErrorMessage.value = e.localizedMessage ?: "Failed to load client details."
+        }
+    }
+
     class Factory(
-        private val clientId: Long,
+        private val clientId: String,
         private val container: AppContainer
     ) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")

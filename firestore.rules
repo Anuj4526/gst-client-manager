@@ -1,0 +1,186 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global deny-all fallback
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Core helpers
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.displayName is string && data.displayName.size() <= 100
+        && data.email is string && data.email.size() <= 200
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidClient(data) {
+      return data.keys().hasAll(['clientName', 'tradeName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['clientName', 'tradeName', 'status', 'createdAt', 'updatedAt'])
+        && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 150
+        && data.tradeName is string && data.tradeName.size() <= 150
+        && data.status is string && data.status in ['ACTIVE', 'INACTIVE']
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidGstReturn(data) {
+      return data.keys().hasAll([
+          'clientId',
+          'financialYear',
+          'monthIndex',
+          'returnType',
+          'filingStatus',
+          'actualFilingDate',
+          'taxPeriod',
+          'remarks',
+          'locked',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'clientId',
+          'financialYear',
+          'monthIndex',
+          'returnType',
+          'filingStatus',
+          'actualFilingDate',
+          'taxPeriod',
+          'remarks',
+          'locked',
+          'createdAt',
+          'updatedAt'
+        ])
+        && isValidId(data.clientId)
+        && data.financialYear is string && data.financialYear.size() >= 4 && data.financialYear.size() <= 12
+        && data.monthIndex is int && data.monthIndex >= 0 && data.monthIndex <= 11
+        && data.returnType is string && data.returnType in ['GSTR_1', 'GSTR_3B']
+        && data.filingStatus is string && data.filingStatus in ['FILED', 'PENDING', 'NOT_APPLICABLE']
+        && data.actualFilingDate is string && data.actualFilingDate.size() <= 20
+        && data.taxPeriod is string && data.taxPeriod.size() >= 1 && data.taxPeriod.size() <= 40
+        && data.remarks is string && data.remarks.size() <= 500
+        && data.locked is bool
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidNote(data) {
+      return data.keys().hasAll(['title', 'description', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['title', 'description', 'clientId', 'createdAt', 'updatedAt'])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 200
+        && data.description is string && data.description.size() <= 2000
+        && (!('clientId' in data) || data.clientId == null || isValidId(data.clientId))
+        && isValidTimestamp(data.createdAt)
+        && isValidTimestamp(data.updatedAt);
+    }
+
+    function hasValidOptionalClientRef(userId, data) {
+      return !('clientId' in data)
+        || data.clientId == null
+        || exists(/databases/$(database)/documents/users/$(userId)/clients/$(data.clientId));
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming());
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == existing().createdAt
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['displayName', 'email', 'updatedAt']);
+      allow delete: if isOwner(userId) && isValidId(userId);
+
+      match /clients/{clientId} {
+        allow get: if isOwner(userId) && isValidId(clientId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(clientId)
+          && isValidClient(incoming());
+        allow update: if isOwner(userId)
+          && isValidId(clientId)
+          && isValidClient(incoming())
+          && incoming().createdAt == existing().createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clientName', 'tradeName', 'status', 'updatedAt']);
+        allow delete: if isOwner(userId) && isValidId(clientId);
+      }
+
+      match /gst_returns/{returnId} {
+        allow get: if isOwner(userId) && isValidId(returnId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(returnId)
+          && isValidGstReturn(incoming())
+          && exists(/databases/$(database)/documents/users/$(userId)/clients/$(incoming().clientId));
+        allow update: if isOwner(userId)
+          && isValidId(returnId)
+          && isValidGstReturn(incoming())
+          && incoming().clientId == existing().clientId
+          && incoming().financialYear == existing().financialYear
+          && incoming().monthIndex == existing().monthIndex
+          && incoming().returnType == existing().returnType
+          && incoming().createdAt == existing().createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'filingStatus',
+            'actualFilingDate',
+            'taxPeriod',
+            'remarks',
+            'locked',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(returnId);
+      }
+
+      match /notes/{noteId} {
+        allow get: if isOwner(userId) && isValidId(noteId);
+        allow list: if isOwner(userId);
+        allow create: if isOwner(userId)
+          && isValidId(noteId)
+          && isValidNote(incoming())
+          && hasValidOptionalClientRef(userId, incoming());
+        allow update: if isOwner(userId)
+          && isValidId(noteId)
+          && isValidNote(incoming())
+          && hasValidOptionalClientRef(userId, incoming())
+          && incoming().createdAt == existing().createdAt
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'title',
+            'description',
+            'clientId',
+            'updatedAt'
+          ]);
+        allow delete: if isOwner(userId) && isValidId(noteId);
+      }
+    }
+  }
+}

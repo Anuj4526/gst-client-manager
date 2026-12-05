@@ -1,5 +1,6 @@
 package com.example.ui.viewmodel
 
+import android.util.Log
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -12,11 +13,15 @@ import com.example.domain.model.ClientStatus
 import com.example.domain.model.DashboardMetrics
 import com.example.domain.model.FinancialYearHelper
 import com.example.domain.model.NoteModel
+import com.google.firebase.auth.FirebaseUser
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
@@ -61,10 +66,17 @@ class MainViewModel(
     private val _isAppUnlocked = MutableStateFlow(false)
     val isAppUnlocked: StateFlow<Boolean> = _isAppUnlocked.asStateFlow()
 
+    private val _syncErrorMessage = MutableStateFlow<String?>(null)
+    val syncErrorMessage: StateFlow<String?> = _syncErrorMessage.asStateFlow()
+
     val securityPrefs: StateFlow<AppSecurityPreferences> = preferences.securityPreferences
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), AppSecurityPreferences())
 
     val allClients: StateFlow<List<ClientModel>> = repository.observeAllClients()
+        .catch { e ->
+            handleFlowException("observeAllClients", e)
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val dashboardMetrics: StateFlow<DashboardMetrics> = combine(
@@ -73,6 +85,10 @@ class MainViewModel(
     ) { fy, monthIdx -> fy to monthIdx }
         .flatMapLatest { (fy, monthIdx) ->
             repository.observeDashboardMetrics(fy, monthIdx)
+        }
+        .catch { e ->
+            handleFlowException("observeDashboardMetrics", e)
+            emit(DashboardMetrics())
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), DashboardMetrics())
 
@@ -96,6 +112,10 @@ class MainViewModel(
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val allNotes: StateFlow<List<NoteModel>> = repository.observeAllNotesWithClient()
+        .catch { e ->
+            handleFlowException("observeAllNotes", e)
+            emit(emptyList())
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val filteredNotes: StateFlow<List<NoteModel>> = combine(
@@ -117,6 +137,19 @@ class MainViewModel(
             matchesFilter && matchesQuery
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    fun clearSyncError() {
+        _syncErrorMessage.value = null
+    }
+
+    fun syncUserProfile(user: FirebaseUser) {
+        viewModelScope.launch {
+            repository.ensureUserProfile(user).onFailure { err ->
+                _syncErrorMessage.value = "Could not sync user profile. Please check your connection."
+                Log.e("MainViewModel", "syncUserProfile failed", err)
+            }
+        }
+    }
 
     fun selectDashboardFinancialYear(fy: String) {
         _selectedDashboardFy.value = fy
@@ -144,41 +177,48 @@ class MainViewModel(
     }
 
     fun saveClient(
-        id: Long = 0L,
+        id: String = "",
         clientName: String,
         tradeName: String,
         status: ClientStatus,
-        onSaved: (Long) -> Unit = {}
+        onSaved: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
-            val savedId = repository.saveClient(
+            repository.saveClient(
                 id = id,
                 clientName = clientName,
                 tradeName = tradeName,
                 status = status
-            )
-            onSaved(savedId)
+            ).onSuccess { savedId ->
+                onSaved(savedId)
+            }.onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to save client."
+            }
         }
     }
 
     fun toggleClientStatus(client: ClientModel) {
         viewModelScope.launch {
             val next = if (client.status == ClientStatus.ACTIVE) ClientStatus.INACTIVE else ClientStatus.ACTIVE
-            repository.updateClientStatus(client.id, next)
+            repository.updateClientStatus(client.id, next).onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to update client status."
+            }
         }
     }
 
-    fun deleteClient(clientId: Long) {
+    fun deleteClient(clientId: String) {
         viewModelScope.launch {
-            repository.deleteClient(clientId)
+            repository.deleteClient(clientId).onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to delete client."
+            }
         }
     }
 
     fun saveNote(
-        id: Long = 0L,
+        id: String = "",
         title: String,
         description: String,
-        clientId: Long?,
+        clientId: String?,
         onSaved: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -187,14 +227,19 @@ class MainViewModel(
                 title = title,
                 description = description,
                 clientId = clientId
-            )
-            onSaved()
+            ).onSuccess {
+                onSaved()
+            }.onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to save note."
+            }
         }
     }
 
-    fun deleteNote(noteId: Long) {
+    fun deleteNote(noteId: String) {
         viewModelScope.launch {
-            repository.deleteNote(noteId)
+            repository.deleteNote(noteId).onFailure { err ->
+                _syncErrorMessage.value = err.message ?: "Failed to delete note."
+            }
         }
     }
 
@@ -232,6 +277,25 @@ class MainViewModel(
 
     fun setRequirePinForPasswordView(enabled: Boolean) {
         viewModelScope.launch { preferences.setRequirePinForPasswordView(enabled) }
+    }
+
+    private fun handleFlowException(source: String, e: Throwable) {
+        val rootCause = if (e is CancellationException) e.cause else e
+        if (rootCause is FirebaseFirestoreException) {
+            Log.e("MainViewModel", "Firestore stream error in $source: ${rootCause.code}", rootCause)
+            _syncErrorMessage.value = when (rootCause.code) {
+                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
+                    "Cloud access denied. Please sign in again with your Google account."
+                FirebaseFirestoreException.Code.UNAVAILABLE ->
+                    "Cloud sync temporarily unavailable. Changes will sync when back online."
+                else -> "Cloud sync error: ${rootCause.localizedMessage ?: rootCause.code.name}"
+            }
+        } else if (e is CancellationException) {
+            throw e
+        } else {
+            Log.e("MainViewModel", "Unexpected stream error in $source", e)
+            _syncErrorMessage.value = e.localizedMessage ?: "Failed to load cloud data."
+        }
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

@@ -1,0 +1,15 @@
+{
+  "firestore": {
+    "database": "ai-studio-android-gstclien-b3cca6f4-cc1c-4ab9-b77d-6d934d59cc87",
+    "rules": "firestore.rules"
+  },
+  "emulators": {
+    "firestore": {
+      "host": "127.0.0.1",
+      "port": 8085
+    },
+    "ui": {
+      "enabled": false
+    }
+  }
+}

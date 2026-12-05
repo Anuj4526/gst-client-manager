@@ -59,7 +59,8 @@ fun AboutScreen(
         "Bulk Multi-Month & 1-Tap Return Tick",
         "Financial Year Management",
         "Client Notes & Narrations",
-        "Offline Data Management",
+        "Firebase Cloud Firestore Real-Time Sync",
+        "Offline Caching & Multi-Device Access",
         "Excel / CSV Backup",
         "Encrypted Local Backup & Restore"
     )
@@ -264,8 +265,8 @@ fun PrivacyPolicyScreen(
     BackHandler(onBack = onNavigateBack)
 
     val sections = listOf(
-        "1. Offline-First Storage" to
-            "All client profiles, monthly GSTR-1 and GSTR-3B compliance records, and client notes/narrations are stored locally on your Android device in an offline Room SQLite database. ANVIK does not operate any remote servers that collect or inspect your client data.",
+        "1. Firebase Cloud Sync & Offline Caching" to
+            "All client profiles, monthly GSTR-1 and GSTR-3B compliance records, and client notes/narrations are privately synced to your signed-in Google account via Firebase Cloud Firestore with automatic on-device offline caching and strict owner-only security rules.",
         "2. Local Export & Encrypted Full Backups" to
             "Excel (.xlsx) and CSV (.csv) exports are saved locally via Android's Storage Access Framework without requiring broad storage permissions. Full application restore backups (.anvikbackup.json) are encrypted using PBKDF2-HMAC-SHA256 key derivation and AES-256-GCM authenticated encryption using a passphrase chosen solely by you.",
         "3. Security PIN Protection" to

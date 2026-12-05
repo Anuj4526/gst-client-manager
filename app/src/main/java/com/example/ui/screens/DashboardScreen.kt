@@ -79,7 +79,7 @@ import com.example.ui.viewmodel.MainViewModel
 @Composable
 fun DashboardScreen(
     viewModel: MainViewModel,
-    onOpenClientProfile: (Long) -> Unit,
+    onOpenClientProfile: (String) -> Unit,
     onNavigateToClients: () -> Unit,
     onQuickAddClient: () -> Unit
 ) {
@@ -471,7 +471,7 @@ fun DashboardScreen(
                         icon = Icons.Filled.Business,
                         title = if (quickSearch.isBlank()) "No Clients Added Yet" else "No Matching Clients",
                         subtitle = if (quickSearch.isBlank()) {
-                            "Add your first GST client to start tracking monthly GSTR-1 and GSTR-3B returns offline."
+                            "Add your first GST client to start tracking monthly GSTR-1 and GSTR-3B returns with Firebase cloud sync."
                         } else {
                             "No clients matched \"$quickSearch\" by name or trade name."
                         },

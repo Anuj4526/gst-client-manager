@@ -44,10 +44,24 @@ service cloud.firestore {
 
     function isValidClient(data) {
       return data.keys().hasAll(['clientName', 'tradeName', 'status', 'createdAt', 'updatedAt'])
-        && data.keys().hasOnly(['clientName', 'tradeName', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'clientName',
+          'tradeName',
+          'status',
+          'gstUsername',
+          'gstPassword',
+          'ewayBillId',
+          'ewayBillPassword',
+          'createdAt',
+          'updatedAt'
+        ])
         && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 150
         && data.tradeName is string && data.tradeName.size() <= 150
         && data.status is string && data.status in ['ACTIVE', 'INACTIVE']
+        && (!('gstUsername' in data) || (data.gstUsername is string && data.gstUsername.size() <= 120))
+        && (!('gstPassword' in data) || (data.gstPassword is string && data.gstPassword.size() <= 120))
+        && (!('ewayBillId' in data) || (data.ewayBillId is string && data.ewayBillId.size() <= 120))
+        && (!('ewayBillPassword' in data) || (data.ewayBillPassword is string && data.ewayBillPassword.size() <= 120))
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt);
     }
@@ -131,7 +145,16 @@ service cloud.firestore {
           && isValidId(clientId)
           && isValidClient(incoming())
           && incoming().createdAt == existing().createdAt
-          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['clientName', 'tradeName', 'status', 'updatedAt']);
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly([
+            'clientName',
+            'tradeName',
+            'status',
+            'gstUsername',
+            'gstPassword',
+            'ewayBillId',
+            'ewayBillPassword',
+            'updatedAt'
+          ]);
         allow delete: if isOwner(userId) && isValidId(clientId);
       }
 

@@ -23,6 +23,10 @@ data class FirestoreClient(
     val clientName: String = "",
     val tradeName: String = "",
     val status: String = "ACTIVE",
+    val gstUsername: String = "",
+    val gstPassword: String = "",
+    val ewayBillId: String = "",
+    val ewayBillPassword: String = "",
     @ServerTimestamp val createdAt: Timestamp? = null,
     @ServerTimestamp val updatedAt: Timestamp? = null
 )

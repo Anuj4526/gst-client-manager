@@ -44,6 +44,22 @@
           "enum": ["ACTIVE", "INACTIVE"],
           "description": "Client active or inactive status."
         },
+        "gstUsername": {
+          "type": "string",
+          "description": "Optional GST portal username (0-120 chars)."
+        },
+        "gstPassword": {
+          "type": "string",
+          "description": "Optional GST portal password (0-120 chars)."
+        },
+        "ewayBillId": {
+          "type": "string",
+          "description": "Optional E-Way Bill portal login ID (0-120 chars)."
+        },
+        "ewayBillPassword": {
+          "type": "string",
+          "description": "Optional E-Way Bill portal password (0-120 chars)."
+        },
         "createdAt": {
           "type": "string",
           "format": "date-time",

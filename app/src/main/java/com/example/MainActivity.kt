@@ -1,7 +1,6 @@
 package com.example
 
 import android.os.Bundle
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
@@ -12,11 +11,12 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.fragment.app.FragmentActivity
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.ui.auth.signOutFromFirebase
 import com.example.ui.navigation.GstManagerNavRoot
-import com.example.ui.screens.AppPinLockScreen
+import com.example.ui.screens.AppLockScreen
 import com.example.ui.screens.AuthScreen
 import com.example.ui.screens.SplashScreen
 import com.example.ui.theme.GstManagerTheme
@@ -26,7 +26,7 @@ import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import kotlinx.coroutines.launch
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -75,10 +75,17 @@ class MainActivity : ComponentActivity() {
                                 mainViewModel.syncUserProfile(user)
                             }
 
-                            if (securityPrefs.requirePinOnLaunch && !isAppUnlocked) {
-                                AppPinLockScreen(
+                            if (securityPrefs.isAppLockEnabled && !isAppUnlocked) {
+                                AppLockScreen(
+                                    securityPrefs = securityPrefs,
                                     onVerifyPin = { pin, onResult ->
                                         mainViewModel.verifySecurityPin(pin, onResult)
+                                    },
+                                    onVerifyPattern = { pattern, onResult ->
+                                        mainViewModel.verifySecurityPattern(pattern, onResult)
+                                    },
+                                    onBiometricUnlocked = {
+                                        mainViewModel.markAppUnlocked()
                                     }
                                 )
                             } else {

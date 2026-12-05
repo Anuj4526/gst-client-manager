@@ -77,6 +77,10 @@ class ClientProfileViewModel(
         clientName: String,
         tradeName: String,
         status: ClientStatus,
+        gstUsername: String = client.value?.gstUsername ?: "",
+        gstPassword: String = client.value?.gstPassword ?: "",
+        ewayBillId: String = client.value?.ewayBillId ?: "",
+        ewayBillPassword: String = client.value?.ewayBillPassword ?: "",
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -84,13 +88,37 @@ class ClientProfileViewModel(
                 id = clientId,
                 clientName = clientName,
                 tradeName = tradeName,
-                status = status
+                status = status,
+                gstUsername = gstUsername,
+                gstPassword = gstPassword,
+                ewayBillId = ewayBillId,
+                ewayBillPassword = ewayBillPassword
             ).onSuccess {
                 onDone()
             }.onFailure { err ->
                 _syncErrorMessage.value = err.message ?: "Failed to update client."
             }
         }
+    }
+
+    fun updatePortalCredentials(
+        gstUsername: String,
+        gstPassword: String,
+        ewayBillId: String,
+        ewayBillPassword: String,
+        onDone: () -> Unit = {}
+    ) {
+        val current = client.value ?: return
+        updateClientDetails(
+            clientName = current.clientName,
+            tradeName = current.tradeName,
+            status = current.status,
+            gstUsername = gstUsername,
+            gstPassword = gstPassword,
+            ewayBillId = ewayBillId,
+            ewayBillPassword = ewayBillPassword,
+            onDone = onDone
+        )
     }
 
     fun saveClientNote(
@@ -225,19 +253,19 @@ class ClientProfileViewModel(
     private fun handleFlowException(source: String, e: Throwable) {
         val rootCause = if (e is CancellationException) e.cause else e
         if (rootCause is FirebaseFirestoreException) {
-            Log.e("ClientProfileViewModel", "Firestore stream error in $source: ${rootCause.code}", rootCause)
+            Log.e("ClientProfileViewModel", "Sync stream error in $source: ${rootCause.code}", rootCause)
             _syncErrorMessage.value = when (rootCause.code) {
                 FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                    "Cloud access denied. Please sign in again."
+                    "Session expired. Please sign in again."
                 FirebaseFirestoreException.Code.UNAVAILABLE ->
-                    "Offline mode active. Changes will sync automatically when online."
-                else -> "Cloud sync error: ${rootCause.localizedMessage ?: rootCause.code.name}"
+                    "Offline mode active. Changes will sync automatically when connected."
+                else -> "Unable to sync right now. Please try again shortly."
             }
         } else if (e is CancellationException) {
             throw e
         } else {
             Log.e("ClientProfileViewModel", "Unexpected stream error in $source", e)
-            _syncErrorMessage.value = e.localizedMessage ?: "Failed to load client details."
+            _syncErrorMessage.value = "Failed to load client details."
         }
     }
 

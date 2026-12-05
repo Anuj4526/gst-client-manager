@@ -70,11 +70,14 @@ import com.example.domain.model.FinancialYearHelper
 import com.example.domain.model.FiscalMonth
 import com.example.domain.model.GstReturnRecord
 import com.example.domain.model.NoteModel
+import com.example.domain.model.PortalType
 import com.example.domain.model.ReturnType
 import com.example.ui.components.ClientStatusBadge
+import com.example.ui.components.EditPortalCredentialsDialog
 import com.example.ui.components.FilingStatusPill
 import com.example.ui.components.PinSetupDialog
 import com.example.ui.components.PinVerificationDialog
+import com.example.ui.components.PortalCredentialsCard
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.NavyPrimary
@@ -112,6 +115,7 @@ private sealed interface PendingPinAction {
 @Composable
 fun ClientProfileScreen(
     viewModel: ClientProfileViewModel,
+    onOpenPortalBrowser: (PortalType) -> Unit,
     onNavigateBack: () -> Unit
 ) {
     BackHandler(onBack = onNavigateBack)
@@ -135,6 +139,7 @@ fun ClientProfileScreen(
 
     var showFyDropdown by remember { mutableStateOf(false) }
     var showEditClientDialog by remember { mutableStateOf(false) }
+    var showEditPortalDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showBulkFilingDialog by remember { mutableStateOf(false) }
     var returnEditTarget by remember { mutableStateOf<ReturnEditTarget?>(null) }
@@ -308,6 +313,18 @@ fun ClientProfileScreen(
                 ClientSummaryCard(
                     client = currentClient,
                     onToggleStatus = { viewModel.toggleStatus(currentClient.status) }
+                )
+            }
+
+            // GST & E-Way Bill Portal Login Vault + 1-Tap In-Built Browser Login
+            item {
+                PortalCredentialsCard(
+                    client = currentClient,
+                    onEditCredentials = { showEditPortalDialog = true },
+                    onOpenPortal = onOpenPortalBrowser,
+                    onCopiedMessage = { message ->
+                        scope.launch { snackbarHostState.showSnackbar(message) }
+                    }
                 )
             }
 
@@ -489,13 +506,41 @@ fun ClientProfileScreen(
             AddEditClientDialog(
                 initialClient = currentClient,
                 onDismiss = { showEditClientDialog = false },
-                onSave = { name, tradeName, status ->
+                onSave = { name, tradeName, status, gstUser, gstPass, ewbId, ewbPass ->
                     viewModel.updateClientDetails(
                         clientName = name,
                         tradeName = tradeName,
-                        status = status
+                        status = status,
+                        gstUsername = gstUser,
+                        gstPassword = gstPass,
+                        ewayBillId = ewbId,
+                        ewayBillPassword = ewbPass
                     ) {
                         showEditClientDialog = false
+                    }
+                }
+            )
+        }
+
+        if (showEditPortalDialog) {
+            EditPortalCredentialsDialog(
+                clientName = currentClient.clientName,
+                initialGstUsername = currentClient.gstUsername,
+                initialGstPassword = currentClient.gstPassword,
+                initialEwayBillId = currentClient.ewayBillId,
+                initialEwayBillPassword = currentClient.ewayBillPassword,
+                onDismiss = { showEditPortalDialog = false },
+                onSave = { gstUser, gstPass, ewbId, ewbPass ->
+                    viewModel.updatePortalCredentials(
+                        gstUsername = gstUser,
+                        gstPassword = gstPass,
+                        ewayBillId = ewbId,
+                        ewayBillPassword = ewbPass
+                    ) {
+                        showEditPortalDialog = false
+                        scope.launch {
+                            snackbarHostState.showSnackbar("Portal login details saved.")
+                        }
                     }
                 }
             )

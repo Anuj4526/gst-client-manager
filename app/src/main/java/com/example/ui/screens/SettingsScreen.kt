@@ -4,6 +4,7 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -14,14 +15,19 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.AccountCircle
-import androidx.compose.material.icons.filled.CloudDone
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Pattern
+import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Security
@@ -50,26 +56,39 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.BuildConfig
+import com.example.data.preferences.AppLockType
+import com.example.security.BiometricHelper
 import com.example.ui.components.AnvikShieldLogo
+import com.example.ui.components.PatternSetupDialog
+import com.example.ui.components.PatternVerificationDialog
 import com.example.ui.components.PinSetupDialog
 import com.example.ui.components.PinVerificationDialog
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.SkyBluePrimary
+import com.example.ui.theme.SkyBlueSoft
+import com.example.ui.theme.TealSoftContainer
 import com.example.ui.theme.TealSuccess
 import com.example.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.launch
 
 private enum class SettingsPinPurpose {
     CHANGE_PIN,
-    REMOVE_PIN
+    VERIFY_BEFORE_DISABLE
+}
+
+private enum class SettingsPatternPurpose {
+    CHANGE_PATTERN,
+    VERIFY_BEFORE_DISABLE
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -83,6 +102,7 @@ fun SettingsScreen(
     onNavigateToAbout: () -> Unit,
     onNavigateToPrivacyPolicy: () -> Unit
 ) {
+    val context = LocalContext.current
     val securityPrefs by viewModel.securityPrefs.collectAsStateWithLifecycle()
     val clients by viewModel.allClients.collectAsStateWithLifecycle()
     val notes by viewModel.allNotes.collectAsStateWithLifecycle()
@@ -91,8 +111,93 @@ fun SettingsScreen(
     val scope = rememberCoroutineScope()
 
     var showPinSetupDialog by remember { mutableStateOf(false) }
+    var activatePinAfterSetup by remember { mutableStateOf(false) }
     var pendingPinVerifyPurpose by remember { mutableStateOf<SettingsPinPurpose?>(null) }
+
+    var showPatternSetupDialog by remember { mutableStateOf(false) }
+    var activatePatternAfterSetup by remember { mutableStateOf(false) }
+    var pendingPatternVerifyPurpose by remember { mutableStateOf<SettingsPatternPurpose?>(null) }
+
     var showSignOutConfirm by remember { mutableStateOf(false) }
+
+    val biometricAvailable = remember(context) { BiometricHelper.canUseBiometric(context) }
+
+    fun selectAppLockType(target: AppLockType) {
+        if (target == securityPrefs.appLockType) return
+        when (target) {
+            AppLockType.NONE -> {
+                when (securityPrefs.appLockType) {
+                    AppLockType.PIN -> pendingPinVerifyPurpose = SettingsPinPurpose.VERIFY_BEFORE_DISABLE
+                    AppLockType.PATTERN -> pendingPatternVerifyPurpose = SettingsPatternPurpose.VERIFY_BEFORE_DISABLE
+                    AppLockType.BIOMETRIC -> {
+                        val activity = BiometricHelper.findFragmentActivity(context)
+                        if (activity != null && biometricAvailable) {
+                            BiometricHelper.authenticate(
+                                activity = activity,
+                                title = "Disable App Lock",
+                                subtitle = "Verify your identity to turn off App Lock",
+                                onSuccess = {
+                                    viewModel.setAppLockType(AppLockType.NONE) {
+                                        scope.launch { snackbarHostState.showSnackbar("App Lock turned off.") }
+                                    }
+                                },
+                                onError = { msg -> scope.launch { snackbarHostState.showSnackbar(msg) } }
+                            )
+                        } else {
+                            viewModel.setAppLockType(AppLockType.NONE) {
+                                scope.launch { snackbarHostState.showSnackbar("App Lock turned off.") }
+                            }
+                        }
+                    }
+                    AppLockType.NONE -> Unit
+                }
+            }
+            AppLockType.PIN -> {
+                if (securityPrefs.isPinConfigured) {
+                    viewModel.setAppLockType(AppLockType.PIN) {
+                        scope.launch { snackbarHostState.showSnackbar("PIN App Lock enabled.") }
+                    }
+                } else {
+                    activatePinAfterSetup = true
+                    showPinSetupDialog = true
+                }
+            }
+            AppLockType.PATTERN -> {
+                if (securityPrefs.isPatternConfigured) {
+                    viewModel.setAppLockType(AppLockType.PATTERN) {
+                        scope.launch { snackbarHostState.showSnackbar("Pattern App Lock enabled.") }
+                    }
+                } else {
+                    activatePatternAfterSetup = true
+                    showPatternSetupDialog = true
+                }
+            }
+            AppLockType.BIOMETRIC -> {
+                val activity = BiometricHelper.findFragmentActivity(context)
+                if (!biometricAvailable || activity == null) {
+                    scope.launch {
+                        snackbarHostState.showSnackbar(
+                            "Set up Fingerprint, Face Unlock, or screen lock in device settings first."
+                        )
+                    }
+                    return
+                }
+                BiometricHelper.authenticate(
+                    activity = activity,
+                    title = "Enable Biometric Lock",
+                    subtitle = "Confirm with your fingerprint, face, or device lock",
+                    onSuccess = {
+                        viewModel.setAppLockType(AppLockType.BIOMETRIC) {
+                            scope.launch { snackbarHostState.showSnackbar("Biometric App Lock enabled.") }
+                        }
+                    },
+                    onError = { msg ->
+                        scope.launch { snackbarHostState.showSnackbar(msg) }
+                    }
+                )
+            }
+        }
+    }
 
     Scaffold(
         topBar = {
@@ -131,29 +236,30 @@ fun SettingsScreen(
                         AnvikShieldLogo(size = 54.dp)
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "GST CLIENT MANAGER BY ANVIK",
-                                style = MaterialTheme.typography.titleSmall,
+                                text = "GST Client Manager",
+                                style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.primary,
                                 fontWeight = FontWeight.Bold
                             )
                             Text(
-                                text = "Version ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
+                                text = "Version ${BuildConfig.VERSION_NAME}",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Text(
-                                text = "Firebase Cloud Firestore  •  Offline Sync",
+                                text = "ANVIK AND ASSOCIATES",
                                 style = MaterialTheme.typography.labelSmall,
-                                color = TealSuccess
+                                color = TealSuccess,
+                                fontWeight = FontWeight.SemiBold
                             )
                         }
                     }
                 }
             }
 
-            // Firebase Cloud Account & Sign Out
+            // Account Section
             item {
-                SettingsSectionCard(title = "Cloud Account & Sync", icon = Icons.Filled.CloudDone) {
+                SettingsSectionCard(title = "Account", icon = Icons.Filled.Person) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -164,21 +270,23 @@ fun SettingsScreen(
                             imageVector = Icons.Filled.AccountCircle,
                             contentDescription = "Google Account",
                             tint = SkyBluePrimary,
-                            modifier = Modifier.size(30.dp)
+                            modifier = Modifier.size(32.dp)
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = userDisplayName.ifBlank { "Signed-in Google Account" },
+                                text = userDisplayName.ifBlank { "Google Account" },
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            Text(
-                                text = userEmail.ifBlank { "Firebase Cloud Sync Active" },
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                            if (userEmail.isNotBlank()) {
+                                Text(
+                                    text = userEmail,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                     HorizontalDivider()
@@ -193,64 +301,116 @@ fun SettingsScreen(
                 }
             }
 
-            // Security & PIN Settings
+            // User-Selectable App Lock (Off / PIN / Pattern / Biometrics)
             item {
-                SettingsSectionCard(title = "Security & PIN Authentication", icon = Icons.Filled.Security) {
+                SettingsSectionCard(title = "App Lock & Security", icon = Icons.Filled.Security) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "Choose how to lock the app",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Select PIN, Pattern, or Biometrics (Fingerprint / Face) according to your preference.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+
+                        AppLockOptionTile(
+                            icon = Icons.Filled.LockOpen,
+                            title = AppLockType.NONE.label,
+                            subtitle = AppLockType.NONE.subtitle,
+                            selected = securityPrefs.appLockType == AppLockType.NONE,
+                            testTag = "app_lock_option_none",
+                            onClick = { selectAppLockType(AppLockType.NONE) }
+                        )
+                        AppLockOptionTile(
+                            icon = Icons.Filled.Pin,
+                            title = AppLockType.PIN.label,
+                            subtitle = if (securityPrefs.isPinConfigured) "4–6 digit PIN configured" else AppLockType.PIN.subtitle,
+                            selected = securityPrefs.appLockType == AppLockType.PIN,
+                            testTag = "app_lock_option_pin",
+                            onClick = { selectAppLockType(AppLockType.PIN) }
+                        )
+                        AppLockOptionTile(
+                            icon = Icons.Filled.Pattern,
+                            title = AppLockType.PATTERN.label,
+                            subtitle = if (securityPrefs.isPatternConfigured) "3×3 pattern configured" else AppLockType.PATTERN.subtitle,
+                            selected = securityPrefs.appLockType == AppLockType.PATTERN,
+                            testTag = "app_lock_option_pattern",
+                            onClick = { selectAppLockType(AppLockType.PATTERN) }
+                        )
+                        AppLockOptionTile(
+                            icon = Icons.Filled.Fingerprint,
+                            title = AppLockType.BIOMETRIC.label,
+                            subtitle = if (biometricAvailable) {
+                                AppLockType.BIOMETRIC.subtitle
+                            } else {
+                                "Enable fingerprint or screen lock in device settings"
+                            },
+                            selected = securityPrefs.appLockType == AppLockType.BIOMETRIC,
+                            testTag = "app_lock_option_biometric",
+                            onClick = { selectAppLockType(AppLockType.BIOMETRIC) }
+                        )
+                    }
+
+                    HorizontalDivider()
                     SettingsNavRow(
                         icon = Icons.Filled.Key,
                         title = if (securityPrefs.isPinConfigured) "Change Security PIN" else "Set Security PIN",
                         subtitle = if (securityPrefs.isPinConfigured) {
-                            "PIN active (salted PBKDF2 hash stored securely)"
+                            "Update your 4–6 digit PIN"
                         } else {
-                            "Create a 4-6 digit PIN to lock app & filed returns"
+                            "Used for PIN Lock & unlocking filed GST returns"
                         },
                         testTag = "settings_configure_pin_row",
                         onClick = {
                             if (securityPrefs.isPinConfigured) {
                                 pendingPinVerifyPurpose = SettingsPinPurpose.CHANGE_PIN
                             } else {
+                                activatePinAfterSetup = false
                                 showPinSetupDialog = true
                             }
                         }
                     )
 
-                    if (securityPrefs.isPinConfigured) {
-                        HorizontalDivider()
-                        SettingsSwitchRow(
-                            title = "Require PIN on App Launch",
-                            subtitle = "Locks client records & notes whenever app opens",
-                            checked = securityPrefs.requirePinOnLaunch,
-                            testTag = "settings_pin_on_launch_switch",
-                            onCheckedChange = viewModel::setRequirePinOnLaunch
-                        )
-                        HorizontalDivider()
-                        SettingsSwitchRow(
-                            title = "Require PIN to Unlock Filed Returns",
-                            subtitle = "Filed returns stay locked until unlocked with PIN",
-                            checked = securityPrefs.requirePinForReturnUnlock,
-                            testTag = "settings_pin_return_unlock_switch",
-                            onCheckedChange = viewModel::setRequirePinForReturnUnlock
-                        )
+                    if (securityPrefs.isPatternConfigured) {
                         HorizontalDivider()
                         SettingsNavRow(
-                            icon = Icons.Filled.Lock,
-                            title = "Remove Security PIN",
-                            subtitle = "Disables App Lock and filed-return unlock PIN checks",
-                            tint = DangerRed,
-                            testTag = "settings_remove_pin_row",
-                            onClick = { pendingPinVerifyPurpose = SettingsPinPurpose.REMOVE_PIN }
+                            icon = Icons.Filled.Pattern,
+                            title = "Change Security Pattern",
+                            subtitle = "Draw a new 3×3 unlock pattern",
+                            testTag = "settings_change_pattern_row",
+                            onClick = {
+                                pendingPatternVerifyPurpose = SettingsPatternPurpose.CHANGE_PATTERN
+                            }
                         )
                     }
+
+                    HorizontalDivider()
+                    SettingsSwitchRow(
+                        title = "Require PIN to Unlock Filed Returns",
+                        subtitle = "Filed returns stay locked until authorized with PIN",
+                        checked = securityPrefs.requirePinForReturnUnlock,
+                        testTag = "settings_pin_return_unlock_switch",
+                        onCheckedChange = viewModel::setRequirePinForReturnUnlock
+                    )
                 }
             }
 
             // Data Management
             item {
-                SettingsSectionCard(title = "Data Management", icon = Icons.Filled.Storage) {
+                SettingsSectionCard(title = "Data & Exports", icon = Icons.Filled.Storage) {
                     SettingsNavRow(
                         icon = Icons.Filled.SaveAlt,
-                        title = "Local Backup & Export",
-                        subtitle = "${clients.size} clients, ${notes.size} notes synced to cloud",
+                        title = "Backup & Export",
+                        subtitle = "${clients.size} clients, ${notes.size} notes available for export",
                         testTag = "settings_open_backup_row",
                         onClick = onNavigateToBackup
                     )
@@ -263,7 +423,7 @@ fun SettingsScreen(
                     SettingsNavRow(
                         icon = Icons.Filled.Policy,
                         title = "Privacy Policy",
-                        subtitle = "Offline storage, Keystore encryption & local backup terms",
+                        subtitle = "Data protection, App Lock & encrypted backup terms",
                         testTag = "settings_privacy_policy_row",
                         onClick = onNavigateToPrivacyPolicy
                     )
@@ -271,7 +431,7 @@ fun SettingsScreen(
                     SettingsNavRow(
                         icon = Icons.Filled.Info,
                         title = "About App & Developer Information",
-                        subtitle = "Developed & Managed By ANVIK",
+                        subtitle = "Developed & Managed By ANVIK AND ASSOCIATES",
                         testTag = "settings_about_app_row",
                         onClick = onNavigateToAbout
                     )
@@ -283,21 +443,48 @@ fun SettingsScreen(
     if (showPinSetupDialog) {
         PinSetupDialog(
             title = if (securityPrefs.isPinConfigured) "Set New Security PIN" else "Create Security PIN",
-            subtitle = "Choose a 4 to 6 digit numeric PIN. Your PIN is hashed with PBKDF2-HMAC-SHA256 and never stored in plaintext.",
+            subtitle = "Choose a 4 to 6 digit numeric PIN. Your PIN is securely hashed and never stored in plain text.",
             onConfirmPin = { newPin ->
                 viewModel.setSecurityPin(newPin) {
+                    if (activatePinAfterSetup) {
+                        viewModel.setAppLockType(AppLockType.PIN)
+                        activatePinAfterSetup = false
+                    }
                     showPinSetupDialog = false
-                    scope.launch { snackbarHostState.showSnackbar("Security PIN updated.") }
+                    scope.launch { snackbarHostState.showSnackbar("Security PIN saved.") }
                 }
             },
-            onDismiss = { showPinSetupDialog = false }
+            onDismiss = {
+                activatePinAfterSetup = false
+                showPinSetupDialog = false
+            }
+        )
+    }
+
+    if (showPatternSetupDialog) {
+        PatternSetupDialog(
+            title = if (securityPrefs.isPatternConfigured) "Draw New Pattern" else "Create Pattern Lock",
+            onConfirmPattern = { newPattern ->
+                viewModel.setSecurityPattern(newPattern) {
+                    if (activatePatternAfterSetup) {
+                        viewModel.setAppLockType(AppLockType.PATTERN)
+                        activatePatternAfterSetup = false
+                    }
+                    showPatternSetupDialog = false
+                    scope.launch { snackbarHostState.showSnackbar("Pattern Lock saved.") }
+                }
+            },
+            onDismiss = {
+                activatePatternAfterSetup = false
+                showPatternSetupDialog = false
+            }
         )
     }
 
     pendingPinVerifyPurpose?.let { purpose ->
         val title = when (purpose) {
             SettingsPinPurpose.CHANGE_PIN -> "Verify Current PIN"
-            SettingsPinPurpose.REMOVE_PIN -> "Verify PIN to Remove"
+            SettingsPinPurpose.VERIFY_BEFORE_DISABLE -> "Verify PIN to Turn Off"
         }
         PinVerificationDialog(
             title = title,
@@ -306,10 +493,13 @@ fun SettingsScreen(
             onSuccess = {
                 pendingPinVerifyPurpose = null
                 when (purpose) {
-                    SettingsPinPurpose.CHANGE_PIN -> showPinSetupDialog = true
-                    SettingsPinPurpose.REMOVE_PIN -> {
-                        viewModel.clearSecurityPin {
-                            scope.launch { snackbarHostState.showSnackbar("Security PIN removed.") }
+                    SettingsPinPurpose.CHANGE_PIN -> {
+                        activatePinAfterSetup = false
+                        showPinSetupDialog = true
+                    }
+                    SettingsPinPurpose.VERIFY_BEFORE_DISABLE -> {
+                        viewModel.setAppLockType(AppLockType.NONE) {
+                            scope.launch { snackbarHostState.showSnackbar("App Lock turned off.") }
                         }
                     }
                 }
@@ -318,12 +508,39 @@ fun SettingsScreen(
         )
     }
 
+    pendingPatternVerifyPurpose?.let { purpose ->
+        val title = when (purpose) {
+            SettingsPatternPurpose.CHANGE_PATTERN -> "Verify Current Pattern"
+            SettingsPatternPurpose.VERIFY_BEFORE_DISABLE -> "Verify Pattern to Turn Off"
+        }
+        PatternVerificationDialog(
+            title = title,
+            subtitle = "Draw your current pattern to continue.",
+            onVerify = { pattern, cb -> viewModel.verifySecurityPattern(pattern, cb) },
+            onSuccess = {
+                pendingPatternVerifyPurpose = null
+                when (purpose) {
+                    SettingsPatternPurpose.CHANGE_PATTERN -> {
+                        activatePatternAfterSetup = false
+                        showPatternSetupDialog = true
+                    }
+                    SettingsPatternPurpose.VERIFY_BEFORE_DISABLE -> {
+                        viewModel.setAppLockType(AppLockType.NONE) {
+                            scope.launch { snackbarHostState.showSnackbar("App Lock turned off.") }
+                        }
+                    }
+                }
+            },
+            onDismiss = { pendingPatternVerifyPurpose = null }
+        )
+    }
+
     if (showSignOutConfirm) {
         AlertDialog(
             onDismissRequest = { showSignOutConfirm = false },
             title = { Text("Sign Out?") },
             text = {
-                Text("Your GST clients, monthly returns, and notes remain safely stored in Firebase Cloud Firestore. Sign back in anytime with Google to access them.")
+                Text("Your client records, monthly returns, portal logins, and notes are safely saved to your account. Sign back in anytime with Google.")
             },
             confirmButton = {
                 Button(
@@ -341,6 +558,73 @@ fun SettingsScreen(
                 TextButton(onClick = { showSignOutConfirm = false }) { Text("Cancel") }
             }
         )
+    }
+}
+
+@Composable
+private fun AppLockOptionTile(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    val borderColor = if (selected) SkyBluePrimary else MaterialTheme.colorScheme.outline
+    val bgColor = if (selected) SkyBlueSoft.copy(alpha = 0.7f) else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick)
+            .testTag(testTag),
+        shape = RoundedCornerShape(14.dp),
+        color = bgColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (selected) SkyBluePrimary else MaterialTheme.colorScheme.surface),
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = title,
+                    tint = if (selected) Color.White else MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = if (selected) NavyPrimary else MaterialTheme.colorScheme.onSurface
+                )
+                Text(
+                    text = subtitle,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (selected) NavyPrimary.copy(alpha = 0.75f) else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (selected) {
+                Icon(
+                    imageVector = Icons.Filled.CheckCircle,
+                    contentDescription = "Selected",
+                    tint = TealSuccess,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
     }
 }
 

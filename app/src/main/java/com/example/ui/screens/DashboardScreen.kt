@@ -25,6 +25,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Business
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.PauseCircle
 import androidx.compose.material.icons.filled.PendingActions
@@ -35,6 +36,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -74,6 +76,7 @@ import com.example.ui.theme.SkyBlueSoft
 import com.example.ui.theme.TealBright
 import com.example.ui.theme.TealSoftContainer
 import com.example.ui.theme.TealSuccess
+import com.example.ui.viewmodel.ClientSearchHelper
 import com.example.ui.viewmodel.MainViewModel
 
 @Composable
@@ -93,14 +96,10 @@ fun DashboardScreen(
     var showMonthMenu by remember { mutableStateOf(false) }
 
     val displayedClients = remember(quickSearch, allClients, metrics.recentClients) {
-        val q = quickSearch.trim().lowercase()
-        if (q.isEmpty()) {
+        if (quickSearch.isBlank()) {
             metrics.recentClients
         } else {
-            allClients.filter {
-                it.clientName.lowercase().contains(q) ||
-                    it.tradeName.lowercase().contains(q)
-            }.take(8)
+            ClientSearchHelper.filterAndRank(allClients, quickSearch)
         }
     }
 
@@ -136,14 +135,15 @@ fun DashboardScreen(
                             AnvikShieldLogo(size = 46.dp)
                             Column {
                                 Text(
-                                    text = "GST CLIENT MANAGER",
+                                    text = "GST Client Manager",
                                     style = MaterialTheme.typography.titleMedium,
                                     color = Color.White,
+                                    fontWeight = FontWeight.Bold,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis
                                 )
                                 Text(
-                                    text = "BY ANVIK  •  Compliance Suite",
+                                    text = "Compliance Dashboard",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = SkyBlueBright
                                 )
@@ -175,7 +175,7 @@ fun DashboardScreen(
                         onValueChange = { quickSearch = it },
                         placeholder = {
                             Text(
-                                "Search client by Name or Trade Name...",
+                                "Search client by name or trade name...",
                                 color = Color.White.copy(alpha = 0.72f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -188,13 +188,27 @@ fun DashboardScreen(
                                 tint = SkyBlueBright
                             )
                         },
+                        trailingIcon = {
+                            if (quickSearch.isNotEmpty()) {
+                                IconButton(
+                                    onClick = { quickSearch = "" },
+                                    modifier = Modifier.testTag("dashboard_search_clear")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Clear Search",
+                                        tint = Color.White.copy(alpha = 0.85f)
+                                    )
+                                }
+                            }
+                        },
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedContainerColor = Color.White.copy(alpha = 0.12f),
-                            unfocusedContainerColor = Color.White.copy(alpha = 0.09f),
+                            focusedContainerColor = Color.White.copy(alpha = 0.14f),
+                            unfocusedContainerColor = Color.White.copy(alpha = 0.10f),
                             focusedBorderColor = SkyBlueBright,
-                            unfocusedBorderColor = Color.White.copy(alpha = 0.22f),
+                            unfocusedBorderColor = Color.White.copy(alpha = 0.24f),
                             focusedTextColor = Color.White,
                             unfocusedTextColor = Color.White,
                             cursorColor = SkyBlueBright
@@ -471,9 +485,9 @@ fun DashboardScreen(
                         icon = Icons.Filled.Business,
                         title = if (quickSearch.isBlank()) "No Clients Added Yet" else "No Matching Clients",
                         subtitle = if (quickSearch.isBlank()) {
-                            "Add your first GST client to start tracking monthly GSTR-1 and GSTR-3B returns with Firebase cloud sync."
+                            "Add your first GST client to start tracking monthly GSTR-1 and GSTR-3B returns, portal logins, and notes."
                         } else {
-                            "No clients matched \"$quickSearch\" by name or trade name."
+                            "No clients matched \"$quickSearch\"."
                         },
                         actionLabel = if (quickSearch.isBlank()) "Add First Client" else null,
                         onAction = if (quickSearch.isBlank()) onQuickAddClient else null

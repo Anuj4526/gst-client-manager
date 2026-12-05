@@ -152,11 +152,40 @@ object FinancialYearHelper {
 
 }
 
+enum class PortalType(
+    val label: String,
+    val shortLabel: String,
+    val loginUrl: String,
+    val allowedHost: String
+) {
+    GST_PORTAL(
+        label = "GST Portal",
+        shortLabel = "GST",
+        loginUrl = "https://services.gst.gov.in/services/login",
+        allowedHost = "services.gst.gov.in"
+    ),
+    EWAY_BILL(
+        label = "E-Way Bill Portal",
+        shortLabel = "E-Way Bill",
+        loginUrl = "https://ewaybillgst.gov.in/login.aspx",
+        allowedHost = "ewaybillgst.gov.in"
+    );
+
+    companion object {
+        fun fromString(value: String?): PortalType =
+            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: GST_PORTAL
+    }
+}
+
 data class ClientModel(
     val id: String = "",
     val clientName: String,
     val tradeName: String,
     val status: ClientStatus = ClientStatus.ACTIVE,
+    val gstUsername: String = "",
+    val gstPassword: String = "",
+    val ewayBillId: String = "",
+    val ewayBillPassword: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

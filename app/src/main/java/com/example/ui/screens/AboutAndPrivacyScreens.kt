@@ -54,15 +54,15 @@ fun AboutScreen(
     BackHandler(onBack = onNavigateBack)
 
     val keyFeatures = listOf(
-        "Client Management",
-        "Monthly GSTR-1 and GSTR-3B Tracking",
-        "Bulk Multi-Month & 1-Tap Return Tick",
-        "Financial Year Management",
-        "Client Notes & Narrations",
-        "Firebase Cloud Firestore Real-Time Sync",
-        "Offline Caching & Multi-Device Access",
-        "Excel / CSV Backup",
-        "Encrypted Local Backup & Restore"
+        "Client Management & Instant Multi-Word Search",
+        "Monthly GSTR-1 and GSTR-3B Compliance Tracking",
+        "Bulk Multi-Month & 1-Tap Return Filing Tick",
+        "GST Portal & E-Way Bill Login Vault per Client",
+        "In-Built Portal Browser with Auto-Fill & Mobile / Desktop Mode",
+        "Per-Client Notes & Monthly Amendment Narrations",
+        "Flexible App Lock (PIN, Pattern & Biometrics)",
+        "Financial Year Filtering & Filing Dashboard",
+        "Excel (.xlsx), CSV & AES-256 Encrypted Backup & Restore"
     )
 
     Scaffold(
@@ -113,7 +113,7 @@ fun AboutScreen(
                         AnvikShieldLogo(size = 82.dp)
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = "GST CLIENT MANAGER BY ANVIK",
+                            text = "GST CLIENT MANAGER",
                             style = MaterialTheme.typography.titleLarge,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold,
@@ -194,7 +194,7 @@ fun AboutScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Text(
-                            text = "ANVIK",
+                            text = "ANVIK AND ASSOCIATES",
                             style = MaterialTheme.typography.headlineSmall,
                             color = MaterialTheme.colorScheme.primary,
                             fontWeight = FontWeight.Bold
@@ -265,12 +265,14 @@ fun PrivacyPolicyScreen(
     BackHandler(onBack = onNavigateBack)
 
     val sections = listOf(
-        "1. Firebase Cloud Sync & Offline Caching" to
-            "All client profiles, monthly GSTR-1 and GSTR-3B compliance records, and client notes/narrations are privately synced to your signed-in Google account via Firebase Cloud Firestore with automatic on-device offline caching and strict owner-only security rules.",
-        "2. Local Export & Encrypted Full Backups" to
-            "Excel (.xlsx) and CSV (.csv) exports are saved locally via Android's Storage Access Framework without requiring broad storage permissions. Full application restore backups (.anvikbackup.json) are encrypted using PBKDF2-HMAC-SHA256 key derivation and AES-256-GCM authenticated encryption using a passphrase chosen solely by you.",
-        "3. Security PIN Protection" to
-            "Your optional Security PIN is hashed using a salted PBKDF2-HMAC-SHA256 digest and verified locally. Filed GST returns are automatically locked and require PIN verification before modification."
+        "1. Private Account Storage & Sync" to
+            "All client profiles, monthly GSTR-1 and GSTR-3B compliance records, saved portal logins, and client notes/narrations are privately associated with your signed-in Google account with strict owner-only access and automatic offline caching.",
+        "2. In-Built Portal Browser" to
+            "Official GST and E-Way Bill portals load directly over HTTPS inside the in-built browser. Saved login credentials are only used to assist filling login fields on official portal domains and are never sent to third-party servers.",
+        "3. Local Export & Encrypted Full Backups" to
+            "Excel (.xlsx) and CSV (.csv) exports are saved locally via Android's Storage Access Framework without requiring broad storage permissions and exclude portal passwords. Full restore backups (.anvikbackup.json) are encrypted using PBKDF2-HMAC-SHA256 key derivation and AES-256-GCM authenticated encryption using a passphrase chosen solely by you.",
+        "4. Flexible App Lock Protection" to
+            "Choose between PIN, Pattern, or Biometric (Fingerprint / Face) App Lock in Settings. PINs and patterns are hashed locally using salted PBKDF2-HMAC-SHA256 digests and are never stored in plain text. Filed GST returns stay locked until authorized."
     )
 
     Scaffold(
@@ -317,7 +319,7 @@ fun PrivacyPolicyScreen(
                     ) {
                         Icon(Icons.Filled.Shield, contentDescription = null, tint = TealSuccess, modifier = Modifier.size(28.dp))
                         Column {
-                            Text("GST CLIENT MANAGER BY ANVIK", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
+                            Text("GST CLIENT MANAGER", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary)
                             Text("Privacy & Data Security Commitments", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                         }
                     }

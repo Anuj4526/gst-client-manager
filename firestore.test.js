@@ -202,6 +202,10 @@ describe("GST Client Manager Firestore Security Rules", () => {
           clientName: "Anvik Enterprises",
           tradeName: "Anvik GST",
           status: "ACTIVE",
+          gstUsername: "anvik_gst_user",
+          gstPassword: "GstPass#2026",
+          ewayBillId: "anvik_ewb",
+          ewayBillPassword: "EwbPass#2026",
           createdAt: t1,
           updatedAt: t1,
         })
@@ -217,12 +221,16 @@ describe("GST Client Manager Firestore Security Rules", () => {
         })
       );
 
-      // Edit client name + tradeName
+      // Edit client name + tradeName + portal credentials
       await assertSucceeds(
         alice.doc(`users/${ALICE_UID}/clients/client_abc`).update({
           clientName: "Anvik Pvt Ltd",
           tradeName: "Anvik Group",
           status: "ACTIVE",
+          gstUsername: "anvik_updated",
+          gstPassword: "NewPass#99",
+          ewayBillId: "ewb_updated",
+          ewayBillPassword: "NewEwb#99",
           updatedAt: pastTimestamp(500),
         })
       );

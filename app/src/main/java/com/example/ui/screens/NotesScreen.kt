@@ -93,9 +93,9 @@ fun NotesScreen(
                     Column {
                         Text("MY NOTES", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "${allNotes.size} synced with Firebase Cloud  •  Included in exports",
+                            text = "${allNotes.size} ${if (allNotes.size == 1) "note" else "notes"} saved  •  Included in exports",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.8f)
+                            color = Color.White.copy(alpha = 0.82f)
                         )
                     }
                 },
@@ -169,7 +169,7 @@ fun NotesScreen(
                         icon = Icons.Filled.Description,
                         title = if (allNotes.isEmpty()) "No Notes Created Yet" else "No Matching Notes",
                         subtitle = if (allNotes.isEmpty()) {
-                            "Record client reminders, reconciliation notes, notice follow-ups, or general office notes offline."
+                            "Record client reminders, bill amendments, reconciliation notes, or follow-ups."
                         } else {
                             "Try another search keyword or switch the filter."
                         },

@@ -120,9 +120,9 @@ fun BackupScreen(
                     Column {
                         Text("BACKUP & EXPORT", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            text = "Offline Excel, CSV & Encrypted Local Backups",
+                            text = "Excel, CSV & Encrypted Device Backups",
                             style = MaterialTheme.typography.labelSmall,
-                            color = Color.White.copy(alpha = 0.8f)
+                            color = Color.White.copy(alpha = 0.82f)
                         )
                     }
                 },
@@ -282,7 +282,7 @@ fun BackupScreen(
                             color = MaterialTheme.colorScheme.primary
                         )
                         Text(
-                            text = "Save spreadsheets or encrypted full backups directly to your device storage—works 100% offline.",
+                            text = "Save spreadsheets or encrypted full backups directly to your device storage anytime.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -337,7 +337,7 @@ fun BackupScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "100% Offline: All exports and AES-256-GCM backups stay directly on your device.",
+                                    text = "Exports exclude portal passwords; AES-256-GCM backups stay directly on your device.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

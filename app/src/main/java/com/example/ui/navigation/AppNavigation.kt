@@ -24,8 +24,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRail
 import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -37,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
@@ -46,12 +49,14 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.AppContainer
+import com.example.domain.model.PortalType
 import com.example.ui.screens.AboutScreen
 import com.example.ui.screens.BackupScreen
 import com.example.ui.screens.ClientProfileScreen
 import com.example.ui.screens.ClientsScreen
 import com.example.ui.screens.DashboardScreen
 import com.example.ui.screens.NotesScreen
+import com.example.ui.screens.PortalBrowserScreen
 import com.example.ui.screens.PrivacyPolicyScreen
 import com.example.ui.screens.SettingsScreen
 import com.example.ui.viewmodel.BackupViewModel
@@ -65,10 +70,13 @@ object AppRoutes {
     const val BACKUP = "backup"
     const val SETTINGS = "settings"
     const val CLIENT_PROFILE = "client_profile/{clientId}"
+    const val PORTAL_BROWSER = "portal_browser/{clientId}/{portalType}"
     const val ABOUT = "about"
     const val PRIVACY_POLICY = "privacy_policy"
 
     fun clientProfile(clientId: String): String = "client_profile/$clientId"
+    fun portalBrowser(clientId: String, portalType: PortalType): String =
+        "portal_browser/$clientId/${portalType.name}"
 }
 
 private data class MainNavTab(
@@ -126,7 +134,8 @@ fun GstManagerNavRoot(
                 if (showMainChrome && !useNavigationRail) {
                     NavigationBar(
                         windowInsets = WindowInsets.navigationBars,
-                        containerColor = MaterialTheme.colorScheme.surface
+                        containerColor = MaterialTheme.colorScheme.surface,
+                        tonalElevation = 2.dp
                     ) {
                         mainTabs.forEach { tab ->
                             val selected = currentRoute == tab.route
@@ -140,6 +149,11 @@ fun GstManagerNavRoot(
                                     )
                                 },
                                 label = { Text(tab.label, style = MaterialTheme.typography.labelSmall) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                ),
                                 modifier = Modifier.testTag("nav_tab_${tab.route}")
                             )
                         }
@@ -169,6 +183,11 @@ fun GstManagerNavRoot(
                                     )
                                 },
                                 label = { Text(tab.label) },
+                                colors = NavigationRailItemDefaults.colors(
+                                    selectedIconColor = MaterialTheme.colorScheme.primary,
+                                    selectedTextColor = MaterialTheme.colorScheme.primary,
+                                    indicatorColor = MaterialTheme.colorScheme.primaryContainer
+                                ),
                                 modifier = Modifier.testTag("nav_rail_${tab.route}")
                             )
                         }
@@ -236,7 +255,38 @@ fun GstManagerNavRoot(
                             )
                             ClientProfileScreen(
                                 viewModel = profileVm,
+                                onOpenPortalBrowser = { portalType ->
+                                    navController.navigate(AppRoutes.portalBrowser(clientId, portalType))
+                                },
                                 onNavigateBack = { navController.popBackStack() }
+                            )
+                        }
+
+                        composable(
+                            route = AppRoutes.PORTAL_BROWSER,
+                            arguments = listOf(
+                                navArgument("clientId") { type = NavType.StringType },
+                                navArgument("portalType") { type = NavType.StringType }
+                            )
+                        ) { entry ->
+                            val clientId = entry.arguments?.getString("clientId").orEmpty()
+                            val portalName = entry.arguments?.getString("portalType").orEmpty()
+                            val portalType = PortalType.entries.firstOrNull { it.name == portalName }
+                                ?: PortalType.GST_PORTAL
+                            val allClients by mainViewModel.allClients.collectAsStateWithLifecycle()
+                            val client = remember(allClients, clientId) {
+                                allClients.firstOrNull { it.id == clientId }
+                            }
+                            val (username, password) = when (portalType) {
+                                PortalType.GST_PORTAL -> (client?.gstUsername.orEmpty()) to (client?.gstPassword.orEmpty())
+                                PortalType.EWAY_BILL -> (client?.ewayBillId.orEmpty()) to (client?.ewayBillPassword.orEmpty())
+                            }
+                            PortalBrowserScreen(
+                                clientName = client?.clientName ?: "Client",
+                                portalType = portalType,
+                                username = username,
+                                password = password,
+                                onClose = { navController.popBackStack() }
                             )
                         }
 

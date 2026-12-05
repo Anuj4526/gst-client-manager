@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.AppContainer
+import com.example.data.preferences.AppLockType
 import com.example.data.preferences.AppPreferencesDataStore
 import com.example.data.preferences.AppSecurityPreferences
 import com.example.data.repository.GstRepository
@@ -37,6 +38,36 @@ enum class NoteFilterMode(val label: String) {
     ALL("All Notes"),
     GENERAL("General"),
     CLIENT_LINKED("Client Linked")
+}
+
+object ClientSearchHelper {
+    fun filterAndRank(clients: List<ClientModel>, rawQuery: String): List<ClientModel> {
+        val normalized = rawQuery.trim().lowercase()
+        if (normalized.isEmpty()) return clients
+        val tokens = normalized.split(Regex("\\s+")).filter { it.isNotEmpty() }
+        return clients
+            .filter { client ->
+                val searchable = "${client.clientName} ${client.tradeName} ${client.gstUsername}".lowercase()
+                tokens.all { token -> searchable.contains(token) }
+            }
+            .sortedWith(
+                compareBy<ClientModel>(
+                    {
+                        val name = it.clientName.lowercase()
+                        val trade = it.tradeName.lowercase()
+                        when {
+                            name == normalized -> 0
+                            name.startsWith(normalized) -> 1
+                            trade.startsWith(normalized) -> 2
+                            name.contains(normalized) -> 3
+                            trade.contains(normalized) -> 4
+                            else -> 5
+                        }
+                    },
+                    { it.clientName.lowercase() }
+                )
+            )
+    }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -97,18 +128,14 @@ class MainViewModel(
         _clientSearchQuery,
         _clientFilterMode
     ) { clients, query, filter ->
-        val q = query.trim().lowercase()
-        clients.filter { client ->
-            val matchesFilter = when (filter) {
+        val statusFiltered = clients.filter { client ->
+            when (filter) {
                 ClientFilterMode.ALL -> true
                 ClientFilterMode.ACTIVE -> client.status == ClientStatus.ACTIVE
                 ClientFilterMode.INACTIVE -> client.status == ClientStatus.INACTIVE
             }
-            val matchesQuery = q.isEmpty() ||
-                client.clientName.lowercase().contains(q) ||
-                client.tradeName.lowercase().contains(q)
-            matchesFilter && matchesQuery
         }
+        ClientSearchHelper.filterAndRank(statusFiltered, query)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     val allNotes: StateFlow<List<NoteModel>> = repository.observeAllNotesWithClient()
@@ -124,16 +151,15 @@ class MainViewModel(
         _noteFilterMode
     ) { notes, query, filter ->
         val q = query.trim().lowercase()
+        val tokens = q.split(Regex("\\s+")).filter { it.isNotEmpty() }
         notes.filter { note ->
             val matchesFilter = when (filter) {
                 NoteFilterMode.ALL -> true
                 NoteFilterMode.GENERAL -> note.clientId == null
                 NoteFilterMode.CLIENT_LINKED -> note.clientId != null
             }
-            val matchesQuery = q.isEmpty() ||
-                note.title.lowercase().contains(q) ||
-                note.description.lowercase().contains(q) ||
-                (note.linkedClientName?.lowercase()?.contains(q) == true)
+            val searchable = "${note.title} ${note.description} ${note.linkedClientName.orEmpty()}".lowercase()
+            val matchesQuery = tokens.isEmpty() || tokens.all { searchable.contains(it) }
             matchesFilter && matchesQuery
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -145,7 +171,7 @@ class MainViewModel(
     fun syncUserProfile(user: FirebaseUser) {
         viewModelScope.launch {
             repository.ensureUserProfile(user).onFailure { err ->
-                _syncErrorMessage.value = "Could not sync user profile. Please check your connection."
+                _syncErrorMessage.value = "Could not update your account profile. Please check your connection."
                 Log.e("MainViewModel", "syncUserProfile failed", err)
             }
         }
@@ -181,6 +207,10 @@ class MainViewModel(
         clientName: String,
         tradeName: String,
         status: ClientStatus,
+        gstUsername: String = "",
+        gstPassword: String = "",
+        ewayBillId: String = "",
+        ewayBillPassword: String = "",
         onSaved: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -188,7 +218,11 @@ class MainViewModel(
                 id = id,
                 clientName = clientName,
                 tradeName = tradeName,
-                status = status
+                status = status,
+                gstUsername = gstUsername,
+                gstPassword = gstPassword,
+                ewayBillId = ewayBillId,
+                ewayBillPassword = ewayBillPassword
             ).onSuccess { savedId ->
                 onSaved(savedId)
             }.onFailure { err ->
@@ -243,6 +277,18 @@ class MainViewModel(
         }
     }
 
+    fun markAppUnlocked() {
+        _isAppUnlocked.value = true
+    }
+
+    fun setAppLockType(type: AppLockType, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            preferences.setAppLockType(type)
+            _isAppUnlocked.value = true
+            onDone()
+        }
+    }
+
     fun setSecurityPin(pin: String, onDone: () -> Unit = {}) {
         viewModelScope.launch {
             preferences.setSecurityPin(pin)
@@ -267,6 +313,30 @@ class MainViewModel(
         }
     }
 
+    fun setSecurityPattern(pattern: String, onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            preferences.setSecurityPattern(pattern)
+            onDone()
+        }
+    }
+
+    fun verifySecurityPattern(pattern: String, onResult: (Boolean) -> Unit) {
+        viewModelScope.launch {
+            val valid = preferences.verifySecurityPattern(pattern)
+            if (valid) {
+                _isAppUnlocked.value = true
+            }
+            onResult(valid)
+        }
+    }
+
+    fun clearSecurityPattern(onDone: () -> Unit = {}) {
+        viewModelScope.launch {
+            preferences.clearSecurityPattern()
+            onDone()
+        }
+    }
+
     fun setRequirePinOnLaunch(enabled: Boolean) {
         viewModelScope.launch { preferences.setRequirePinOnLaunch(enabled) }
     }
@@ -282,19 +352,19 @@ class MainViewModel(
     private fun handleFlowException(source: String, e: Throwable) {
         val rootCause = if (e is CancellationException) e.cause else e
         if (rootCause is FirebaseFirestoreException) {
-            Log.e("MainViewModel", "Firestore stream error in $source: ${rootCause.code}", rootCause)
+            Log.e("MainViewModel", "Sync stream error in $source: ${rootCause.code}", rootCause)
             _syncErrorMessage.value = when (rootCause.code) {
                 FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                    "Cloud access denied. Please sign in again with your Google account."
+                    "Session expired. Please sign in again with your Google account."
                 FirebaseFirestoreException.Code.UNAVAILABLE ->
-                    "Cloud sync temporarily unavailable. Changes will sync when back online."
-                else -> "Cloud sync error: ${rootCause.localizedMessage ?: rootCause.code.name}"
+                    "Connection unavailable. Changes will sync automatically when online."
+                else -> "Unable to sync right now. Please check your internet connection."
             }
         } else if (e is CancellationException) {
             throw e
         } else {
             Log.e("MainViewModel", "Unexpected stream error in $source", e)
-            _syncErrorMessage.value = e.localizedMessage ?: "Failed to load cloud data."
+            _syncErrorMessage.value = "Unable to load records right now."
         }
     }
 

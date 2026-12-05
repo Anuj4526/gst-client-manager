@@ -11,11 +11,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 
 private val LightColors = lightColorScheme(
-    primary = NavyPrimary,
+    primary = SkyBluePrimary,
     onPrimary = Color.White,
     primaryContainer = NavyLightContainer,
     onPrimaryContainer = NavyPrimary,
-    secondary = SkyBluePrimary,
+    secondary = NavyPrimary,
     onSecondary = Color.White,
     secondaryContainer = SkyBlueSoft,
     onSecondaryContainer = NavyPrimary,
@@ -46,12 +46,12 @@ private val DarkColors = darkColorScheme(
     onSecondary = NavyDeep,
     secondaryContainer = TealDarkContainer,
     onSecondaryContainer = TealSoftContainer,
-    tertiary = SkyBlueBright,
+    tertiary = TealBright,
     onTertiary = NavyDeep,
     tertiaryContainer = Color(0xFF0C3559),
     onTertiaryContainer = SkyBlueSoft,
-    error = Color(0xFFF87171),
-    onError = Color(0xFF450A0A),
+    error = Color(0xFFFB7185),
+    onError = Color(0xFF4C0519),
     errorContainer = DangerRedDarkContainer,
     onErrorContainer = DangerRedSoft,
     background = SurfaceCanvasDark,
@@ -65,9 +65,9 @@ private val DarkColors = darkColorScheme(
 )
 
 val GstShapes = Shapes(
-    small = RoundedCornerShape(10.dp),
-    medium = RoundedCornerShape(16.dp),
-    large = RoundedCornerShape(22.dp),
+    small = RoundedCornerShape(12.dp),
+    medium = RoundedCornerShape(18.dp),
+    large = RoundedCornerShape(24.dp),
     extraLarge = RoundedCornerShape(28.dp)
 )
 

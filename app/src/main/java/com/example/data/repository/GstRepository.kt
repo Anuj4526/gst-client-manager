@@ -36,6 +36,10 @@ data class BackupClientDto(
     val clientName: String,
     val tradeName: String,
     val status: String,
+    val gstUsername: String = "",
+    val gstPassword: String = "",
+    val ewayBillId: String = "",
+    val ewayBillPassword: String = "",
     val createdAt: Long,
     val updatedAt: Long
 )
@@ -230,11 +234,19 @@ class GstRepository(
         id: String = "",
         clientName: String,
         tradeName: String,
-        status: ClientStatus
+        status: ClientStatus,
+        gstUsername: String = "",
+        gstPassword: String = "",
+        ewayBillId: String = "",
+        ewayBillPassword: String = ""
     ): Result<String> = withContext(Dispatchers.IO) {
         val uid = requireUid()
         val cleanedName = clientName.trim().take(150)
         val cleanedTrade = tradeName.trim().take(150)
+        val cleanedGstUser = gstUsername.trim().take(120)
+        val cleanedGstPass = gstPassword.take(120)
+        val cleanedEwbId = ewayBillId.trim().take(120)
+        val cleanedEwbPass = ewayBillPassword.take(120)
         if (cleanedName.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("Client Name is required."))
         }
@@ -248,6 +260,10 @@ class GstRepository(
                     "clientName" to cleanedName,
                     "tradeName" to cleanedTrade,
                     "status" to status.name,
+                    "gstUsername" to cleanedGstUser,
+                    "gstPassword" to cleanedGstPass,
+                    "ewayBillId" to cleanedEwbId,
+                    "ewayBillPassword" to cleanedEwbPass,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -257,6 +273,10 @@ class GstRepository(
                     "clientName" to cleanedName,
                     "tradeName" to cleanedTrade,
                     "status" to status.name,
+                    "gstUsername" to cleanedGstUser,
+                    "gstPassword" to cleanedGstPass,
+                    "ewayBillId" to cleanedEwbId,
+                    "ewayBillPassword" to cleanedEwbPass,
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.update(update).await()
@@ -716,6 +736,10 @@ class GstRepository(
                         clientName = c.clientName,
                         tradeName = c.tradeName,
                         status = c.status.name,
+                        gstUsername = c.gstUsername,
+                        gstPassword = c.gstPassword,
+                        ewayBillId = c.ewayBillId,
+                        ewayBillPassword = c.ewayBillPassword,
                         createdAt = c.createdAt,
                         updatedAt = c.updatedAt
                     )
@@ -789,6 +813,10 @@ class GstRepository(
                     "clientName" to clientName,
                     "tradeName" to tradeName,
                     "status" to status,
+                    "gstUsername" to dto.gstUsername.trim().take(120),
+                    "gstPassword" to dto.gstPassword.take(120),
+                    "ewayBillId" to dto.ewayBillId.trim().take(120),
+                    "ewayBillPassword" to dto.ewayBillPassword.take(120),
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -876,6 +904,10 @@ class GstRepository(
             clientName = dto.clientName,
             tradeName = dto.tradeName,
             status = ClientStatus.fromString(dto.status),
+            gstUsername = dto.gstUsername,
+            gstPassword = dto.gstPassword,
+            ewayBillId = dto.ewayBillId,
+            ewayBillPassword = dto.ewayBillPassword,
             createdAt = createdMillis,
             updatedAt = updatedMillis
         )

@@ -48,20 +48,16 @@ service cloud.firestore {
           'clientName',
           'tradeName',
           'status',
-          'gstUsername',
-          'gstPassword',
-          'ewayBillId',
-          'ewayBillPassword',
+          'mobileNumber',
+          'filingFrequency',
           'createdAt',
           'updatedAt'
         ])
         && data.clientName is string && data.clientName.size() >= 1 && data.clientName.size() <= 150
         && data.tradeName is string && data.tradeName.size() <= 150
         && data.status is string && data.status in ['ACTIVE', 'INACTIVE']
-        && (!('gstUsername' in data) || (data.gstUsername is string && data.gstUsername.size() <= 120))
-        && (!('gstPassword' in data) || (data.gstPassword is string && data.gstPassword.size() <= 120))
-        && (!('ewayBillId' in data) || (data.ewayBillId is string && data.ewayBillId.size() <= 120))
-        && (!('ewayBillPassword' in data) || (data.ewayBillPassword is string && data.ewayBillPassword.size() <= 120))
+        && (!('mobileNumber' in data) || (data.mobileNumber is string && data.mobileNumber.size() <= 20))
+        && (!('filingFrequency' in data) || (data.filingFrequency is string && data.filingFrequency in ['MONTHLY', 'QUARTERLY']))
         && isValidTimestamp(data.createdAt)
         && isValidTimestamp(data.updatedAt);
     }
@@ -149,11 +145,13 @@ service cloud.firestore {
             'clientName',
             'tradeName',
             'status',
+            'mobileNumber',
+            'filingFrequency',
+            'updatedAt',
             'gstUsername',
             'gstPassword',
             'ewayBillId',
-            'ewayBillPassword',
-            'updatedAt'
+            'ewayBillPassword'
           ]);
         allow delete: if isOwner(userId) && isValidId(clientId);
       }

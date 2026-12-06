@@ -31,6 +31,7 @@ import androidx.compose.material.icons.filled.Pin
 import androidx.compose.material.icons.filled.Policy
 import androidx.compose.material.icons.filled.SaveAlt
 import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -68,6 +69,7 @@ import com.example.BuildConfig
 import com.example.data.preferences.AppLockType
 import com.example.security.BiometricHelper
 import com.example.ui.components.AnvikShieldLogo
+import com.example.ui.components.AppActionHelpers
 import com.example.ui.components.PatternSetupDialog
 import com.example.ui.components.PatternVerificationDialog
 import com.example.ui.components.PinSetupDialog
@@ -421,6 +423,15 @@ fun SettingsScreen(
             item {
                 SettingsSectionCard(title = "About & Legal", icon = Icons.Filled.Info) {
                     SettingsNavRow(
+                        icon = Icons.Filled.Share,
+                        title = "Share App",
+                        subtitle = "Share GST Client Manager with colleagues & team",
+                        tint = TealSuccess,
+                        testTag = "settings_share_app_row",
+                        onClick = { AppActionHelpers.shareApp(context) }
+                    )
+                    HorizontalDivider()
+                    SettingsNavRow(
                         icon = Icons.Filled.Policy,
                         title = "Privacy Policy",
                         subtitle = "Data protection, App Lock & encrypted backup terms",
@@ -540,7 +551,7 @@ fun SettingsScreen(
             onDismissRequest = { showSignOutConfirm = false },
             title = { Text("Sign Out?") },
             text = {
-                Text("Your client records, monthly returns, portal logins, and notes are safely saved to your account. Sign back in anytime with Google.")
+                Text("Your client records, GST return history, and notes are safely saved to your account. Sign back in anytime with Google.")
             },
             confirmButton = {
                 Button(

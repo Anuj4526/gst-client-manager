@@ -24,6 +24,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Groups
@@ -54,6 +55,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -62,6 +64,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.ClientModel
 import com.example.domain.model.FinancialYearHelper
 import com.example.ui.components.AnvikShieldLogo
+import com.example.ui.components.AppActionHelpers
 import com.example.ui.components.ClientStatusBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.theme.NavyContainer
@@ -86,6 +89,7 @@ fun DashboardScreen(
     onNavigateToClients: () -> Unit,
     onQuickAddClient: () -> Unit
 ) {
+    val context = LocalContext.current
     val metrics by viewModel.dashboardMetrics.collectAsStateWithLifecycle()
     val allClients by viewModel.allClients.collectAsStateWithLifecycle()
     val selectedFy by viewModel.selectedDashboardFy.collectAsStateWithLifecycle()
@@ -175,7 +179,7 @@ fun DashboardScreen(
                         onValueChange = { quickSearch = it },
                         placeholder = {
                             Text(
-                                "Search client by name or trade name...",
+                                "Search by name, trade name, or mobile...",
                                 color = Color.White.copy(alpha = 0.72f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
@@ -485,7 +489,7 @@ fun DashboardScreen(
                         icon = Icons.Filled.Business,
                         title = if (quickSearch.isBlank()) "No Clients Added Yet" else "No Matching Clients",
                         subtitle = if (quickSearch.isBlank()) {
-                            "Add your first GST client to start tracking monthly GSTR-1 and GSTR-3B returns, portal logins, and notes."
+                            "Add your first GST client to start tracking Monthly or Quarterly GSTR-1 and GSTR-3B returns, direct calls, and notes."
                         } else {
                             "No clients matched \"$quickSearch\"."
                         },
@@ -499,6 +503,7 @@ fun DashboardScreen(
                 RecentClientRowCard(
                     client = client,
                     onClick = { onOpenClientProfile(client.id) },
+                    onCall = { AppActionHelpers.openDialer(context, client.mobileNumber) },
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)
                 )
             }
@@ -611,6 +616,7 @@ private fun ReturnMetricCard(
 private fun RecentClientRowCard(
     client: ClientModel,
     onClick: () -> Unit,
+    onCall: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Surface(
@@ -648,7 +654,10 @@ private fun RecentClientRowCard(
                         fontWeight = FontWeight.Bold
                     )
                 }
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
                     Text(
                         text = client.clientName,
                         style = MaterialTheme.typography.titleSmall,
@@ -665,10 +674,47 @@ private fun RecentClientRowCard(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilingFrequencyPill(frequency = client.filingFrequency)
+                        if (client.mobileNumber.isNotBlank()) {
+                            Text(
+                                text = client.mobileNumber,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
             Spacer(Modifier.width(8.dp))
-            ClientStatusBadge(status = client.status)
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (client.mobileNumber.isNotBlank()) {
+                    IconButton(
+                        onClick = onCall,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(TealSoftContainer)
+                            .testTag("dashboard_call_client_${client.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Filled.Call,
+                            contentDescription = "Call ${client.clientName}",
+                            tint = TealSuccess,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                ClientStatusBadge(status = client.status)
+            }
         }
     }
 }

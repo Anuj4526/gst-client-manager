@@ -10,6 +10,7 @@ import com.example.data.preferences.AppSecurityPreferences
 import com.example.data.repository.GstRepository
 import com.example.domain.model.ClientModel
 import com.example.domain.model.ClientStatus
+import com.example.domain.model.FilingFrequency
 import com.example.domain.model.FilingStatus
 import com.example.domain.model.FinancialYearHelper
 import com.example.domain.model.GstReturnRecord
@@ -77,10 +78,8 @@ class ClientProfileViewModel(
         clientName: String,
         tradeName: String,
         status: ClientStatus,
-        gstUsername: String = client.value?.gstUsername ?: "",
-        gstPassword: String = client.value?.gstPassword ?: "",
-        ewayBillId: String = client.value?.ewayBillId ?: "",
-        ewayBillPassword: String = client.value?.ewayBillPassword ?: "",
+        mobileNumber: String = client.value?.mobileNumber ?: "",
+        filingFrequency: FilingFrequency = client.value?.filingFrequency ?: FilingFrequency.MONTHLY,
         onDone: () -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -89,36 +88,14 @@ class ClientProfileViewModel(
                 clientName = clientName,
                 tradeName = tradeName,
                 status = status,
-                gstUsername = gstUsername,
-                gstPassword = gstPassword,
-                ewayBillId = ewayBillId,
-                ewayBillPassword = ewayBillPassword
+                mobileNumber = mobileNumber,
+                filingFrequency = filingFrequency
             ).onSuccess {
                 onDone()
             }.onFailure { err ->
                 _syncErrorMessage.value = err.message ?: "Failed to update client."
             }
         }
-    }
-
-    fun updatePortalCredentials(
-        gstUsername: String,
-        gstPassword: String,
-        ewayBillId: String,
-        ewayBillPassword: String,
-        onDone: () -> Unit = {}
-    ) {
-        val current = client.value ?: return
-        updateClientDetails(
-            clientName = current.clientName,
-            tradeName = current.tradeName,
-            status = current.status,
-            gstUsername = gstUsername,
-            gstPassword = gstPassword,
-            ewayBillId = ewayBillId,
-            ewayBillPassword = ewayBillPassword,
-            onDone = onDone
-        )
     }
 
     fun saveClientNote(
@@ -178,6 +155,7 @@ class ClientProfileViewModel(
         onResult: (Result<Unit>) -> Unit
     ) {
         viewModelScope.launch {
+            val frequency = client.value?.filingFrequency ?: FilingFrequency.MONTHLY
             val result = repository.saveGstReturn(
                 clientId = clientId,
                 financialYear = _selectedFinancialYear.value,
@@ -186,7 +164,8 @@ class ClientProfileViewModel(
                 filingStatus = filingStatus,
                 actualFilingDate = actualFilingDate,
                 remarks = remarks,
-                authorizedUnlock = authorizedUnlock
+                authorizedUnlock = authorizedUnlock,
+                filingFrequency = frequency
             )
             onResult(result)
         }
@@ -198,6 +177,7 @@ class ClientProfileViewModel(
         onResult: (Result<Unit>) -> Unit
     ) {
         viewModelScope.launch {
+            val frequency = client.value?.filingFrequency ?: FilingFrequency.MONTHLY
             val todayIso = FinancialYearHelper.formatIsoDate(System.currentTimeMillis())
             val result = repository.saveGstReturn(
                 clientId = clientId,
@@ -207,7 +187,8 @@ class ClientProfileViewModel(
                 filingStatus = FilingStatus.FILED,
                 actualFilingDate = todayIso,
                 remarks = "",
-                authorizedUnlock = false
+                authorizedUnlock = false,
+                filingFrequency = frequency
             )
             onResult(result)
         }
@@ -223,6 +204,7 @@ class ClientProfileViewModel(
         onResult: (Result<Int>) -> Unit
     ) {
         viewModelScope.launch {
+            val frequency = client.value?.filingFrequency ?: FilingFrequency.MONTHLY
             val result = repository.bulkSaveGstReturns(
                 clientId = clientId,
                 financialYear = _selectedFinancialYear.value,
@@ -231,7 +213,8 @@ class ClientProfileViewModel(
                 filingStatus = filingStatus,
                 actualFilingDate = actualFilingDate,
                 remarks = remarks,
-                overwriteLocked = overwriteLocked
+                overwriteLocked = overwriteLocked,
+                filingFrequency = frequency
             )
             onResult(result)
         }

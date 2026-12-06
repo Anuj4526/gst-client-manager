@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -24,20 +23,19 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Business
+import androidx.compose.material.icons.filled.CalendarMonth
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FloatingActionButton
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -58,17 +56,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
-import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.ClientModel
 import com.example.domain.model.ClientStatus
+import com.example.domain.model.FilingFrequency
+import com.example.ui.components.AppActionHelpers
 import com.example.ui.components.ClientStatusBadge
 import com.example.ui.components.EmptyStateCard
 import com.example.ui.theme.DangerRed
@@ -89,6 +88,7 @@ fun ClientsScreen(
     onConsumeAddDialogTrigger: () -> Unit = {},
     onOpenClientProfile: (String) -> Unit
 ) {
+    val context = LocalContext.current
     val clients by viewModel.filteredClients.collectAsStateWithLifecycle()
     val allClients by viewModel.allClients.collectAsStateWithLifecycle()
     val searchQuery by viewModel.clientSearchQuery.collectAsStateWithLifecycle()
@@ -158,7 +158,7 @@ fun ClientsScreen(
                 OutlinedTextField(
                     value = searchQuery,
                     onValueChange = viewModel::updateClientSearch,
-                    placeholder = { Text("Search client by name or trade name...") },
+                    placeholder = { Text("Search by name, trade name, or mobile...") },
                     leadingIcon = { Icon(Icons.Filled.Search, contentDescription = "Search") },
                     trailingIcon = {
                         if (searchQuery.isNotEmpty()) {
@@ -195,7 +195,7 @@ fun ClientsScreen(
                         icon = Icons.Filled.Business,
                         title = if (allClients.isEmpty()) "No Clients Yet" else "No Matching Clients",
                         subtitle = if (allClients.isEmpty()) {
-                            "Add your first GST client to track monthly GSTR-1, GSTR-3B returns, portal logins, and client notes."
+                            "Add your first GST client with mobile number, Monthly or Quarterly return type, and client notes."
                         } else {
                             "Try clearing your search or switching the status filter."
                         },
@@ -217,6 +217,7 @@ fun ClientsScreen(
                         ClientListCard(
                             client = client,
                             onOpenProfile = { onOpenClientProfile(client.id) },
+                            onCall = { AppActionHelpers.openDialer(context, client.mobileNumber) },
                             onEdit = {
                                 editingClient = client
                                 showAddEditDialog = true
@@ -237,16 +238,14 @@ fun ClientsScreen(
                 showAddEditDialog = false
                 editingClient = null
             },
-            onSave = { name, tradeName, status, gstUser, gstPass, ewbId, ewbPass ->
+            onSave = { name, tradeName, status, mobileNumber, filingFrequency ->
                 viewModel.saveClient(
                     id = editingClient?.id ?: "",
                     clientName = name,
                     tradeName = tradeName,
                     status = status,
-                    gstUsername = gstUser,
-                    gstPassword = gstPass,
-                    ewayBillId = ewbId,
-                    ewayBillPassword = ewbPass
+                    mobileNumber = mobileNumber,
+                    filingFrequency = filingFrequency
                 ) {
                     showAddEditDialog = false
                     editingClient = null
@@ -287,10 +286,13 @@ fun ClientsScreen(
 private fun ClientListCard(
     client: ClientModel,
     onOpenProfile: () -> Unit,
+    onCall: () -> Unit,
     onEdit: () -> Unit,
     onToggleStatus: () -> Unit,
     onDelete: () -> Unit
 ) {
+    val isQuarterly = client.filingFrequency == FilingFrequency.QUARTERLY
+
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -351,16 +353,68 @@ private fun ClientListCard(
                 ClientStatusBadge(status = client.status)
             }
 
-            if (client.gstUsername.isNotBlank() || client.ewayBillId.isNotBlank()) {
+            // Filing frequency pill + mobile number quick info
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
                 ) {
-                    if (client.gstUsername.isNotBlank()) {
-                        PortalSavedPill(label = "GST Login", tint = SkyBluePrimary, bg = SkyBlueSoft)
+                    FilingFrequencyPill(frequency = client.filingFrequency)
+
+                    if (client.mobileNumber.isNotBlank()) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Phone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Text(
+                                text = client.mobileNumber,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
-                    if (client.ewayBillId.isNotBlank()) {
-                        PortalSavedPill(label = "E-Way Login", tint = TealSuccess, bg = TealSoftContainer)
+                }
+
+                if (client.mobileNumber.isNotBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = TealSoftContainer,
+                        border = BorderStroke(1.dp, TealSuccess.copy(alpha = 0.4f)),
+                        modifier = Modifier
+                            .clickable(onClick = onCall)
+                            .testTag("call_client_btn_${client.id}")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Call,
+                                contentDescription = "Call ${client.clientName}",
+                                tint = TealSuccess,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Text(
+                                text = "Call",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = TealSuccess,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
                     }
                 }
             }
@@ -371,7 +425,11 @@ private fun ClientListCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Tap for profile, logins & returns",
+                    text = if (isQuarterly) {
+                        "Tap for quarterly returns & notes"
+                    } else {
+                        "Tap for monthly returns & notes"
+                    },
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -413,7 +471,10 @@ private fun ClientListCard(
 }
 
 @Composable
-private fun PortalSavedPill(label: String, tint: Color, bg: Color) {
+fun FilingFrequencyPill(frequency: FilingFrequency) {
+    val isQuarterly = frequency == FilingFrequency.QUARTERLY
+    val tint = if (isQuarterly) TealSuccess else SkyBluePrimary
+    val bg = if (isQuarterly) TealSoftContainer else SkyBlueSoft
     Surface(
         shape = RoundedCornerShape(50),
         color = bg
@@ -424,16 +485,16 @@ private fun PortalSavedPill(label: String, tint: Color, bg: Color) {
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Icon(
-                imageVector = Icons.Filled.Key,
+                imageVector = Icons.Filled.CalendarMonth,
                 contentDescription = null,
                 tint = tint,
-                modifier = Modifier.size(11.dp)
+                modifier = Modifier.size(12.dp)
             )
             Text(
-                text = label,
+                text = if (isQuarterly) "Quarterly" else "Monthly",
                 style = MaterialTheme.typography.labelSmall,
                 color = tint,
-                fontWeight = FontWeight.Medium
+                fontWeight = FontWeight.SemiBold
             )
         }
     }
@@ -447,25 +508,19 @@ fun AddEditClientDialog(
         clientName: String,
         tradeName: String,
         status: ClientStatus,
-        gstUsername: String,
-        gstPassword: String,
-        ewayBillId: String,
-        ewayBillPassword: String
+        mobileNumber: String,
+        filingFrequency: FilingFrequency
     ) -> Unit
 ) {
     var clientName by remember { mutableStateOf(initialClient?.clientName ?: "") }
     var tradeName by remember { mutableStateOf(initialClient?.tradeName ?: "") }
+    var mobileNumber by remember { mutableStateOf(initialClient?.mobileNumber ?: "") }
+    var filingFrequency by remember {
+        mutableStateOf(initialClient?.filingFrequency ?: FilingFrequency.MONTHLY)
+    }
     var isActive by remember {
         mutableStateOf((initialClient?.status ?: ClientStatus.ACTIVE) == ClientStatus.ACTIVE)
     }
-    var gstUsername by remember { mutableStateOf(initialClient?.gstUsername ?: "") }
-    var gstPassword by remember { mutableStateOf(initialClient?.gstPassword ?: "") }
-    var showGstPass by remember { mutableStateOf(false) }
-
-    var ewayBillId by remember { mutableStateOf(initialClient?.ewayBillId ?: "") }
-    var ewayBillPassword by remember { mutableStateOf(initialClient?.ewayBillPassword ?: "") }
-    var showEwbPass by remember { mutableStateOf(false) }
-
     var nameError by remember { mutableStateOf<String?>(null) }
 
     AlertDialog(
@@ -481,7 +536,7 @@ fun AddEditClientDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 OutlinedTextField(
                     value = clientName,
@@ -509,6 +564,62 @@ fun AddEditClientDialog(
                         .fillMaxWidth()
                         .testTag("client_form_trade_name")
                 )
+
+                OutlinedTextField(
+                    value = mobileNumber,
+                    onValueChange = { input ->
+                        if (input.length <= 20) {
+                            mobileNumber = input
+                        }
+                    },
+                    label = { Text("Mobile Number") },
+                    placeholder = { Text("e.g., 9876543210") },
+                    leadingIcon = {
+                        Icon(
+                            imageVector = Icons.Filled.Phone,
+                            contentDescription = "Mobile Number",
+                            tint = TealSuccess
+                        )
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("client_form_mobile")
+                )
+
+                // GST Return Filing Frequency Selector (Monthly vs Quarterly)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "GST Return Filing Type",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        FilingFrequencyOptionCard(
+                            title = "Monthly",
+                            subtitle = "12 months / FY",
+                            selected = filingFrequency == FilingFrequency.MONTHLY,
+                            onClick = { filingFrequency = FilingFrequency.MONTHLY },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("client_form_freq_monthly")
+                        )
+                        FilingFrequencyOptionCard(
+                            title = "Quarterly",
+                            subtitle = "Q1–Q4 (QRMP)",
+                            selected = filingFrequency == FilingFrequency.QUARTERLY,
+                            onClick = { filingFrequency = FilingFrequency.QUARTERLY },
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("client_form_freq_quarterly")
+                        )
+                    }
+                }
 
                 Surface(
                     shape = RoundedCornerShape(12.dp),
@@ -539,80 +650,6 @@ fun AddEditClientDialog(
                         )
                     }
                 }
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-
-                Text(
-                    text = "GST Portal Login (Optional)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = SkyBluePrimary,
-                    fontWeight = FontWeight.Bold
-                )
-                OutlinedTextField(
-                    value = gstUsername,
-                    onValueChange = { gstUsername = it },
-                    label = { Text("GST Username") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("client_form_gst_username")
-                )
-                OutlinedTextField(
-                    value = gstPassword,
-                    onValueChange = { gstPassword = it },
-                    label = { Text("GST Password") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = if (showGstPass) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showGstPass = !showGstPass }) {
-                            Icon(
-                                imageVector = if (showGstPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (showGstPass) "Hide GST Password" else "Show GST Password"
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("client_form_gst_password")
-                )
-
-                HorizontalDivider(modifier = Modifier.padding(vertical = 2.dp))
-
-                Text(
-                    text = "E-Way Bill Portal Login (Optional)",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = TealSuccess,
-                    fontWeight = FontWeight.Bold
-                )
-                OutlinedTextField(
-                    value = ewayBillId,
-                    onValueChange = { ewayBillId = it },
-                    label = { Text("E-Way Bill ID") },
-                    singleLine = true,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("client_form_eway_id")
-                )
-                OutlinedTextField(
-                    value = ewayBillPassword,
-                    onValueChange = { ewayBillPassword = it },
-                    label = { Text("E-Way Bill Password") },
-                    singleLine = true,
-                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    visualTransformation = if (showEwbPass) VisualTransformation.None else PasswordVisualTransformation(),
-                    trailingIcon = {
-                        IconButton(onClick = { showEwbPass = !showEwbPass }) {
-                            Icon(
-                                imageVector = if (showEwbPass) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
-                                contentDescription = if (showEwbPass) "Hide E-Way Bill Password" else "Show E-Way Bill Password"
-                            )
-                        }
-                    },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("client_form_eway_password")
-                )
             }
         },
         confirmButton = {
@@ -626,10 +663,8 @@ fun AddEditClientDialog(
                         clientName,
                         tradeName,
                         if (isActive) ClientStatus.ACTIVE else ClientStatus.INACTIVE,
-                        gstUsername,
-                        gstPassword,
-                        ewayBillId,
-                        ewayBillPassword
+                        mobileNumber,
+                        filingFrequency
                     )
                 },
                 modifier = Modifier.testTag("client_form_save_button")
@@ -641,4 +676,40 @@ fun AddEditClientDialog(
             TextButton(onClick = onDismiss) { Text("Cancel") }
         }
     )
+}
+
+@Composable
+private fun FilingFrequencyOptionCard(
+    title: String,
+    subtitle: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val bgColor = if (selected) SkyBlueSoft else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+    val borderColor = if (selected) SkyBluePrimary else MaterialTheme.colorScheme.outline
+
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = bgColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor)
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.titleSmall,
+                fontWeight = FontWeight.Bold,
+                color = if (selected) NavyPrimary else MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (selected) SkyBluePrimary else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }

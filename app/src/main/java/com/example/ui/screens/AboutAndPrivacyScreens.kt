@@ -14,13 +14,17 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Gavel
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -35,12 +39,14 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.BuildConfig
 import com.example.ui.components.AnvikShieldLogo
+import com.example.ui.components.AppActionHelpers
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.NavyPrimary
 import com.example.ui.theme.SkyBluePrimary
@@ -52,17 +58,18 @@ fun AboutScreen(
     onNavigateBack: () -> Unit
 ) {
     BackHandler(onBack = onNavigateBack)
+    val context = LocalContext.current
 
     val keyFeatures = listOf(
-        "Client Management & Instant Multi-Word Search",
-        "Monthly GSTR-1 and GSTR-3B Compliance Tracking",
-        "Bulk Multi-Month & 1-Tap Return Filing Tick",
-        "GST Portal & E-Way Bill Login Vault per Client",
-        "In-Built Portal Browser with Auto-Fill & Mobile / Desktop Mode",
+        "Client Management & Instant Name / Mobile Search",
+        "Monthly & Quarterly (QRMP) GSTR-1 and GSTR-3B Tracking",
+        "Client Mobile Number Saving & 1-Tap Direct Call",
+        "Bulk Multi-Month / Quarterly & 1-Tap Return Filing Tick",
         "Per-Client Notes & Monthly Amendment Narrations",
         "Flexible App Lock (PIN, Pattern & Biometrics)",
-        "Financial Year Filtering & Filing Dashboard",
-        "Excel (.xlsx), CSV & AES-256 Encrypted Backup & Restore"
+        "Financial Year Filtering & Live Compliance Dashboard",
+        "Excel (.xlsx), CSV & AES-256 Encrypted Backup & Restore",
+        "Easy App Sharing with Colleagues & Team"
     )
 
     Scaffold(
@@ -130,6 +137,24 @@ fun AboutScreen(
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             textAlign = TextAlign.Center
                         )
+                        Spacer(Modifier.height(4.dp))
+                        Button(
+                            onClick = { AppActionHelpers.shareApp(context) },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TealSuccess,
+                                contentColor = Color.White
+                            ),
+                            modifier = Modifier.testTag("about_share_app_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Share,
+                                contentDescription = "Share App",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Share App", fontWeight = FontWeight.SemiBold)
+                        }
                     }
                 }
             }
@@ -266,12 +291,10 @@ fun PrivacyPolicyScreen(
 
     val sections = listOf(
         "1. Private Account Storage & Sync" to
-            "All client profiles, monthly GSTR-1 and GSTR-3B compliance records, saved portal logins, and client notes/narrations are privately associated with your signed-in Google account with strict owner-only access and automatic offline caching.",
-        "2. In-Built Portal Browser" to
-            "Official GST and E-Way Bill portals load directly over HTTPS inside the in-built browser. Saved login credentials are only used to assist filling login fields on official portal domains and are never sent to third-party servers.",
-        "3. Local Export & Encrypted Full Backups" to
-            "Excel (.xlsx) and CSV (.csv) exports are saved locally via Android's Storage Access Framework without requiring broad storage permissions and exclude portal passwords. Full restore backups (.anvikbackup.json) are encrypted using PBKDF2-HMAC-SHA256 key derivation and AES-256-GCM authenticated encryption using a passphrase chosen solely by you.",
-        "4. Flexible App Lock Protection" to
+            "All client profiles, contact numbers, Monthly and Quarterly (QRMP) GSTR-1 and GSTR-3B compliance records, and client notes/narrations are privately associated with your signed-in Google account with strict owner-only access and automatic offline caching.",
+        "2. Local Export & Encrypted Full Backups" to
+            "Excel (.xlsx) and CSV (.csv) exports are saved locally via Android's Storage Access Framework without requiring broad storage permissions. Full restore backups (.anvikbackup.json) are encrypted using PBKDF2-HMAC-SHA256 key derivation and AES-256-GCM authenticated encryption using a passphrase chosen solely by you.",
+        "3. Flexible App Lock Protection" to
             "Choose between PIN, Pattern, or Biometric (Fingerprint / Face) App Lock in Settings. PINs and patterns are hashed locally using salted PBKDF2-HMAC-SHA256 digests and are never stored in plain text. Filed GST returns stay locked until authorized."
     )
 

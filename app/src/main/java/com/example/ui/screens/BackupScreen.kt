@@ -337,7 +337,7 @@ fun BackupScreen(
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    text = "Exports exclude portal passwords; AES-256-GCM backups stay directly on your device.",
+                                    text = "All Excel, CSV, and AES-256-GCM backups stay directly on your device.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )

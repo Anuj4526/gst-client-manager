@@ -9,6 +9,7 @@ import com.example.domain.model.ClientModel
 import com.example.domain.model.ClientStatus
 import com.example.domain.model.DashboardMetrics
 import com.example.domain.model.ExportRow
+import com.example.domain.model.FilingFrequency
 import com.example.domain.model.FilingStatus
 import com.example.domain.model.FinancialYearHelper
 import com.example.domain.model.GstReturnRecord
@@ -36,10 +37,8 @@ data class BackupClientDto(
     val clientName: String,
     val tradeName: String,
     val status: String,
-    val gstUsername: String = "",
-    val gstPassword: String = "",
-    val ewayBillId: String = "",
-    val ewayBillPassword: String = "",
+    val mobileNumber: String = "",
+    val filingFrequency: String = "MONTHLY",
     val createdAt: Long,
     val updatedAt: Long
 )
@@ -167,7 +166,7 @@ class GstRepository(
         return combine(observeAllClients(), returnsFlow) { clients, returnRecords ->
             val activeClients = clients.filter { it.status == ClientStatus.ACTIVE }
             val inactiveCount = clients.size - activeClients.size
-            val activeIds = activeClients.map { it.id }.toSet()
+            val clientsById = clients.associateBy { it.id }
 
             val returnsByKey = returnRecords.associateBy {
                 "${it.clientId}_${it.monthIndex}_${it.returnType.name}"
@@ -190,9 +189,17 @@ class GstRepository(
             var gstr3bPending = 0
 
             val filteredReturns = if (selectedMonthIndex != null) {
-                returnRecords.filter { it.monthIndex == selectedMonthIndex }
+                returnRecords.filter { ret ->
+                    val freq = clientsById[ret.clientId]?.filingFrequency ?: FilingFrequency.MONTHLY
+                    ret.monthIndex == selectedMonthIndex &&
+                        (freq == FilingFrequency.MONTHLY || ret.monthIndex in FinancialYearHelper.quarterEndMonthIndices)
+                }
             } else {
-                returnRecords.filter { it.monthIndex in monthsToEvaluate }
+                returnRecords.filter { ret ->
+                    val freq = clientsById[ret.clientId]?.filingFrequency ?: FilingFrequency.MONTHLY
+                    ret.monthIndex in monthsToEvaluate &&
+                        (freq == FilingFrequency.MONTHLY || ret.monthIndex in FinancialYearHelper.quarterEndMonthIndices)
+                }
             }
 
             for (ret in filteredReturns) {
@@ -204,13 +211,18 @@ class GstRepository(
                 }
             }
 
-            for (clientId in activeIds) {
-                for (month in monthsToEvaluate) {
-                    val r1 = returnsByKey["${clientId}_${month}_${ReturnType.GSTR_1.name}"]
+            for (client in activeClients) {
+                val applicableMonths = if (client.filingFrequency == FilingFrequency.QUARTERLY) {
+                    monthsToEvaluate.filter { it in FinancialYearHelper.quarterEndMonthIndices }
+                } else {
+                    monthsToEvaluate
+                }
+                for (month in applicableMonths) {
+                    val r1 = returnsByKey["${client.id}_${month}_${ReturnType.GSTR_1.name}"]
                     if ((r1?.filingStatus ?: FilingStatus.PENDING) == FilingStatus.PENDING) {
                         gstr1Pending++
                     }
-                    val r3b = returnsByKey["${clientId}_${month}_${ReturnType.GSTR_3B.name}"]
+                    val r3b = returnsByKey["${client.id}_${month}_${ReturnType.GSTR_3B.name}"]
                     if ((r3b?.filingStatus ?: FilingStatus.PENDING) == FilingStatus.PENDING) {
                         gstr3bPending++
                     }
@@ -235,18 +247,13 @@ class GstRepository(
         clientName: String,
         tradeName: String,
         status: ClientStatus,
-        gstUsername: String = "",
-        gstPassword: String = "",
-        ewayBillId: String = "",
-        ewayBillPassword: String = ""
+        mobileNumber: String = "",
+        filingFrequency: FilingFrequency = FilingFrequency.MONTHLY
     ): Result<String> = withContext(Dispatchers.IO) {
         val uid = requireUid()
         val cleanedName = clientName.trim().take(150)
         val cleanedTrade = tradeName.trim().take(150)
-        val cleanedGstUser = gstUsername.trim().take(120)
-        val cleanedGstPass = gstPassword.take(120)
-        val cleanedEwbId = ewayBillId.trim().take(120)
-        val cleanedEwbPass = ewayBillPassword.take(120)
+        val cleanedMobile = mobileNumber.trim().take(20)
         if (cleanedName.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("Client Name is required."))
         }
@@ -260,10 +267,8 @@ class GstRepository(
                     "clientName" to cleanedName,
                     "tradeName" to cleanedTrade,
                     "status" to status.name,
-                    "gstUsername" to cleanedGstUser,
-                    "gstPassword" to cleanedGstPass,
-                    "ewayBillId" to cleanedEwbId,
-                    "ewayBillPassword" to cleanedEwbPass,
+                    "mobileNumber" to cleanedMobile,
+                    "filingFrequency" to filingFrequency.name,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -273,10 +278,12 @@ class GstRepository(
                     "clientName" to cleanedName,
                     "tradeName" to cleanedTrade,
                     "status" to status.name,
-                    "gstUsername" to cleanedGstUser,
-                    "gstPassword" to cleanedGstPass,
-                    "ewayBillId" to cleanedEwbId,
-                    "ewayBillPassword" to cleanedEwbPass,
+                    "mobileNumber" to cleanedMobile,
+                    "filingFrequency" to filingFrequency.name,
+                    "gstUsername" to FieldValue.delete(),
+                    "gstPassword" to FieldValue.delete(),
+                    "ewayBillId" to FieldValue.delete(),
+                    "ewayBillPassword" to FieldValue.delete(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
                 docRef.update(update).await()
@@ -378,7 +385,8 @@ class GstRepository(
         filingStatus: FilingStatus,
         actualFilingDate: String,
         remarks: String,
-        authorizedUnlock: Boolean
+        authorizedUnlock: Boolean,
+        filingFrequency: FilingFrequency = FilingFrequency.MONTHLY
     ): Result<Unit> = withContext(Dispatchers.IO) {
         val uid = requireUid()
         val cleanedDate = actualFilingDate.trim().take(20)
@@ -390,7 +398,7 @@ class GstRepository(
         }
 
         val effectiveDate = if (filingStatus == FilingStatus.FILED) cleanedDate else ""
-        val taxPeriod = FinancialYearHelper.taxPeriodLabel(financialYear, monthIndex).take(40)
+        val taxPeriod = FinancialYearHelper.taxPeriodLabel(financialYear, monthIndex, filingFrequency).take(40)
         val docId = buildReturnDocId(clientId, financialYear, monthIndex, returnType)
         val docRef = returnsCol(uid).document(docId)
         val path = "users/$uid/gst_returns/$docId"
@@ -452,14 +460,15 @@ class GstRepository(
         filingStatus: FilingStatus,
         actualFilingDate: String,
         remarks: String,
-        overwriteLocked: Boolean
+        overwriteLocked: Boolean,
+        filingFrequency: FilingFrequency = FilingFrequency.MONTHLY
     ): Result<Int> = withContext(Dispatchers.IO) {
         val uid = requireUid()
         val cleanedMonths = monthIndices.distinct().filter { it in 0..11 }
         val cleanedTypes = returnTypes.distinct()
         if (cleanedMonths.isEmpty() || cleanedTypes.isEmpty()) {
             return@withContext Result.failure(
-                IllegalArgumentException("Select at least one month and one return type.")
+                IllegalArgumentException("Select at least one period and one return type.")
             )
         }
 
@@ -486,7 +495,7 @@ class GstRepository(
             var updatedCount = 0
 
             for (monthIndex in cleanedMonths) {
-                val taxPeriod = FinancialYearHelper.taxPeriodLabel(financialYear, monthIndex).take(40)
+                val taxPeriod = FinancialYearHelper.taxPeriodLabel(financialYear, monthIndex, filingFrequency).take(40)
                 for (returnType in cleanedTypes) {
                     val docId = buildReturnDocId(clientId, financialYear, monthIndex, returnType)
                     val existing = existingDocs[docId]
@@ -687,9 +696,9 @@ class GstRepository(
                             ExportRow(
                                 clientName = client.clientName,
                                 tradeName = client.tradeName,
-                                clientStatus = statusLabel,
+                                clientStatus = "$statusLabel (${client.filingFrequency.shortLabel})",
                                 financialYear = ret.financialYear,
-                                month = FinancialYearHelper.monthName(ret.monthIndex),
+                                month = FinancialYearHelper.periodShortName(ret.monthIndex, client.filingFrequency),
                                 returnType = ret.returnType.displayName,
                                 filingStatus = ret.filingStatus.label,
                                 actualFilingDate = ret.actualFilingDate,
@@ -736,10 +745,8 @@ class GstRepository(
                         clientName = c.clientName,
                         tradeName = c.tradeName,
                         status = c.status.name,
-                        gstUsername = c.gstUsername,
-                        gstPassword = c.gstPassword,
-                        ewayBillId = c.ewayBillId,
-                        ewayBillPassword = c.ewayBillPassword,
+                        mobileNumber = c.mobileNumber,
+                        filingFrequency = c.filingFrequency.name,
                         createdAt = c.createdAt,
                         updatedAt = c.updatedAt
                     )
@@ -809,14 +816,14 @@ class GstRepository(
                 val status = ClientStatus.fromString(dto.status).name
                 val clientName = dto.clientName.trim().ifBlank { "Unnamed Client" }.take(150)
                 val tradeName = dto.tradeName.trim().take(150)
+                val mobileNumber = dto.mobileNumber.trim().take(20)
+                val filingFrequency = FilingFrequency.fromString(dto.filingFrequency).name
                 val data = mapOf(
                     "clientName" to clientName,
                     "tradeName" to tradeName,
                     "status" to status,
-                    "gstUsername" to dto.gstUsername.trim().take(120),
-                    "gstPassword" to dto.gstPassword.take(120),
-                    "ewayBillId" to dto.ewayBillId.trim().take(120),
-                    "ewayBillPassword" to dto.ewayBillPassword.take(120),
+                    "mobileNumber" to mobileNumber,
+                    "filingFrequency" to filingFrequency,
                     "createdAt" to FieldValue.serverTimestamp(),
                     "updatedAt" to FieldValue.serverTimestamp()
                 )
@@ -904,10 +911,8 @@ class GstRepository(
             clientName = dto.clientName,
             tradeName = dto.tradeName,
             status = ClientStatus.fromString(dto.status),
-            gstUsername = dto.gstUsername,
-            gstPassword = dto.gstPassword,
-            ewayBillId = dto.ewayBillId,
-            ewayBillPassword = dto.ewayBillPassword,
+            mobileNumber = dto.mobileNumber,
+            filingFrequency = FilingFrequency.fromString(dto.filingFrequency),
             createdAt = createdMillis,
             updatedAt = updatedMillis
         )

@@ -44,21 +44,14 @@
           "enum": ["ACTIVE", "INACTIVE"],
           "description": "Client active or inactive status."
         },
-        "gstUsername": {
+        "mobileNumber": {
           "type": "string",
-          "description": "Optional GST portal username (0-120 chars)."
+          "description": "Optional client mobile/phone number (0-20 chars)."
         },
-        "gstPassword": {
+        "filingFrequency": {
           "type": "string",
-          "description": "Optional GST portal password (0-120 chars)."
-        },
-        "ewayBillId": {
-          "type": "string",
-          "description": "Optional E-Way Bill portal login ID (0-120 chars)."
-        },
-        "ewayBillPassword": {
-          "type": "string",
-          "description": "Optional E-Way Bill portal password (0-120 chars)."
+          "enum": ["MONTHLY", "QUARTERLY"],
+          "description": "GST return filing frequency: Monthly or Quarterly (QRMP)."
         },
         "createdAt": {
           "type": "string",

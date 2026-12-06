@@ -12,6 +12,7 @@ import com.example.data.repository.GstRepository
 import com.example.domain.model.ClientModel
 import com.example.domain.model.ClientStatus
 import com.example.domain.model.DashboardMetrics
+import com.example.domain.model.FilingFrequency
 import com.example.domain.model.FinancialYearHelper
 import com.example.domain.model.NoteModel
 import com.google.firebase.auth.FirebaseUser
@@ -47,7 +48,7 @@ object ClientSearchHelper {
         val tokens = normalized.split(Regex("\\s+")).filter { it.isNotEmpty() }
         return clients
             .filter { client ->
-                val searchable = "${client.clientName} ${client.tradeName} ${client.gstUsername}".lowercase()
+                val searchable = "${client.clientName} ${client.tradeName} ${client.mobileNumber}".lowercase()
                 tokens.all { token -> searchable.contains(token) }
             }
             .sortedWith(
@@ -207,10 +208,8 @@ class MainViewModel(
         clientName: String,
         tradeName: String,
         status: ClientStatus,
-        gstUsername: String = "",
-        gstPassword: String = "",
-        ewayBillId: String = "",
-        ewayBillPassword: String = "",
+        mobileNumber: String = "",
+        filingFrequency: FilingFrequency = FilingFrequency.MONTHLY,
         onSaved: (String) -> Unit = {}
     ) {
         viewModelScope.launch {
@@ -219,10 +218,8 @@ class MainViewModel(
                 clientName = clientName,
                 tradeName = tradeName,
                 status = status,
-                gstUsername = gstUsername,
-                gstPassword = gstPassword,
-                ewayBillId = ewayBillId,
-                ewayBillPassword = ewayBillPassword
+                mobileNumber = mobileNumber,
+                filingFrequency = filingFrequency
             ).onSuccess { savedId ->
                 onSaved(savedId)
             }.onFailure { err ->

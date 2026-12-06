@@ -11,7 +11,6 @@
 
     <string name="notes_screen_title">MY NOTES</string>
     <string name="backup_screen_title">BACKUP &amp; EXPORT</string>
-    <string name="eway_section_title">E-WAY BILL PORTAL LOGIN</string>
     <string name="monthly_tracker_title">MONTHLY GST RETURN TRACKER</string>
 
     <string name="about_description">A professional client management application designed to simplify GST compliance tracking and client record management for accountants, tax professionals and businesses.</string>

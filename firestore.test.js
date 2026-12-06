@@ -202,10 +202,8 @@ describe("GST Client Manager Firestore Security Rules", () => {
           clientName: "Anvik Enterprises",
           tradeName: "Anvik GST",
           status: "ACTIVE",
-          gstUsername: "anvik_gst_user",
-          gstPassword: "GstPass#2026",
-          ewayBillId: "anvik_ewb",
-          ewayBillPassword: "EwbPass#2026",
+          mobileNumber: "+91 9876543210",
+          filingFrequency: "QUARTERLY",
           createdAt: t1,
           updatedAt: t1,
         })
@@ -221,16 +219,14 @@ describe("GST Client Manager Firestore Security Rules", () => {
         })
       );
 
-      // Edit client name + tradeName + portal credentials
+      // Edit client name + tradeName + mobileNumber + filingFrequency
       await assertSucceeds(
         alice.doc(`users/${ALICE_UID}/clients/client_abc`).update({
           clientName: "Anvik Pvt Ltd",
           tradeName: "Anvik Group",
           status: "ACTIVE",
-          gstUsername: "anvik_updated",
-          gstPassword: "NewPass#99",
-          ewayBillId: "ewb_updated",
-          ewayBillPassword: "NewEwb#99",
+          mobileNumber: "9876500001",
+          filingFrequency: "MONTHLY",
           updatedAt: pastTimestamp(500),
         })
       );
@@ -238,7 +234,7 @@ describe("GST Client Manager Firestore Security Rules", () => {
       await assertSucceeds(alice.doc(`users/${ALICE_UID}/clients/client_abc`).delete());
     });
 
-    it("rejects invalid client payloads (ghost fields, id field, bad enum, empty name, future timestamp)", async () => {
+    it("rejects invalid client payloads (ghost fields, portal creds, bad enum, empty name, future timestamp)", async () => {
       const alice = dbFor(ALICE_UID);
       const t1 = pastTimestamp(2000);
 
@@ -254,13 +250,25 @@ describe("GST Client Manager Firestore Security Rules", () => {
         })
       );
 
-      // Ghost field
+      // Removed portal credentials rejected
       await assertFails(
         alice.doc(`users/${ALICE_UID}/clients/c2`).set({
           clientName: "Test",
           tradeName: "",
           status: "ACTIVE",
-          gstin: "27ABCDE1234F1Z5",
+          gstUsername: "should_fail",
+          createdAt: t1,
+          updatedAt: t1,
+        })
+      );
+
+      // Invalid filingFrequency enum
+      await assertFails(
+        alice.doc(`users/${ALICE_UID}/clients/c2b`).set({
+          clientName: "Test",
+          tradeName: "",
+          status: "ACTIVE",
+          filingFrequency: "WEEKLY",
           createdAt: t1,
           updatedAt: t1,
         })

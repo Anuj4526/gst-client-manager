@@ -22,12 +22,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.filled.Call
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DoneAll
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EditNote
 import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -58,6 +60,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -65,19 +68,17 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.domain.model.ClientModel
 import com.example.domain.model.ClientStatus
+import com.example.domain.model.FilingFrequency
 import com.example.domain.model.FilingStatus
 import com.example.domain.model.FinancialYearHelper
-import com.example.domain.model.FiscalMonth
 import com.example.domain.model.GstReturnRecord
 import com.example.domain.model.NoteModel
-import com.example.domain.model.PortalType
 import com.example.domain.model.ReturnType
+import com.example.ui.components.AppActionHelpers
 import com.example.ui.components.ClientStatusBadge
-import com.example.ui.components.EditPortalCredentialsDialog
 import com.example.ui.components.FilingStatusPill
 import com.example.ui.components.PinSetupDialog
 import com.example.ui.components.PinVerificationDialog
-import com.example.ui.components.PortalCredentialsCard
 import com.example.ui.theme.DangerRed
 import com.example.ui.theme.MonoFontFamily
 import com.example.ui.theme.NavyPrimary
@@ -115,11 +116,11 @@ private sealed interface PendingPinAction {
 @Composable
 fun ClientProfileScreen(
     viewModel: ClientProfileViewModel,
-    onOpenPortalBrowser: (PortalType) -> Unit,
     onNavigateBack: () -> Unit
 ) {
     BackHandler(onBack = onNavigateBack)
 
+    val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val snackbarHostState = remember { SnackbarHostState() }
 
@@ -139,7 +140,6 @@ fun ClientProfileScreen(
 
     var showFyDropdown by remember { mutableStateOf(false) }
     var showEditClientDialog by remember { mutableStateOf(false) }
-    var showEditPortalDialog by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
     var showBulkFilingDialog by remember { mutableStateOf(false) }
     var returnEditTarget by remember { mutableStateOf<ReturnEditTarget?>(null) }
@@ -220,7 +220,6 @@ fun ClientProfileScreen(
             if (securityPrefs.isPinConfigured) {
                 pendingPinAction = PendingPinAction.UnlockReturn(monthIndex, returnType, existing)
             } else {
-                // Guide user to configure their personal Security PIN before unlocking a locked filed return
                 pendingPinAction = PendingPinAction.UnlockReturn(monthIndex, returnType, existing)
                 showPinSetupForAction = true
             }
@@ -293,10 +292,20 @@ fun ClientProfileScreen(
             return@Scaffold
         }
 
-        val gstr1FiledCount = returnsForYear.count {
+        val isQuarterly = currentClient.filingFrequency == FilingFrequency.QUARTERLY
+        val totalPeriods = if (isQuarterly) 4 else 12
+
+        val relevantReturns = remember(returnsForYear, isQuarterly) {
+            if (isQuarterly) {
+                returnsForYear.filter { it.monthIndex in FinancialYearHelper.quarterEndMonthIndices }
+            } else {
+                returnsForYear
+            }
+        }
+        val gstr1FiledCount = relevantReturns.count {
             it.returnType == ReturnType.GSTR_1 && it.filingStatus == FilingStatus.FILED
         }
-        val gstr3bFiledCount = returnsForYear.count {
+        val gstr3bFiledCount = relevantReturns.count {
             it.returnType == ReturnType.GSTR_3B && it.filingStatus == FilingStatus.FILED
         }
 
@@ -308,23 +317,15 @@ fun ClientProfileScreen(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Client Summary Card
+            // Client Summary Card (Name, Trade Name, Filing Frequency, Mobile + Direct Call, Active Status)
             item {
                 ClientSummaryCard(
                     client = currentClient,
+                    onCallClient = {
+                        AppActionHelpers.openDialer(context, currentClient.mobileNumber)
+                    },
+                    onAddMobileClick = { showEditClientDialog = true },
                     onToggleStatus = { viewModel.toggleStatus(currentClient.status) }
-                )
-            }
-
-            // GST & E-Way Bill Portal Login Vault + 1-Tap In-Built Browser Login
-            item {
-                PortalCredentialsCard(
-                    client = currentClient,
-                    onEditCredentials = { showEditPortalDialog = true },
-                    onOpenPortal = onOpenPortalBrowser,
-                    onCopiedMessage = { message ->
-                        scope.launch { snackbarHostState.showSnackbar(message) }
-                    }
                 )
             }
 
@@ -346,7 +347,7 @@ fun ClientProfileScreen(
                 )
             }
 
-            // MONTHLY GST RETURN TRACKER Header + FY Selector + Bulk Tick Button
+            // GST RETURN TRACKER Header (Adapts dynamically to Monthly or Quarterly)
             item {
                 Surface(
                     shape = MaterialTheme.shapes.medium,
@@ -366,13 +367,21 @@ fun ClientProfileScreen(
                         ) {
                             Column(modifier = Modifier.weight(1f)) {
                                 Text(
-                                    text = "MONTHLY GST RETURN TRACKER",
+                                    text = if (isQuarterly) {
+                                        "QUARTERLY GST RETURN TRACKER"
+                                    } else {
+                                        "MONTHLY GST RETURN TRACKER"
+                                    },
                                     style = MaterialTheme.typography.titleSmall,
                                     color = MaterialTheme.colorScheme.primary,
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Use Bulk Tick for multiple months or tap ✓ to quick-file",
+                                    text = if (isQuarterly) {
+                                        "QRMP client • Use Bulk Tick for quarters or tap ✓ to quick-file"
+                                    } else {
+                                        "Use Bulk Tick for multiple months or tap ✓ to quick-file"
+                                    },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
@@ -441,7 +450,7 @@ fun ClientProfileScreen(
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text("GSTR-1 (FY $selectedFy)", style = MaterialTheme.typography.labelSmall)
                                     Text(
-                                        text = "$gstr1FiledCount / 12 Filed",
+                                        text = "$gstr1FiledCount / $totalPeriods Filed",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = TealSuccess
                                     )
@@ -455,7 +464,7 @@ fun ClientProfileScreen(
                                 Column(modifier = Modifier.padding(10.dp)) {
                                     Text("GSTR-3B (FY $selectedFy)", style = MaterialTheme.typography.labelSmall)
                                     Text(
-                                        text = "$gstr3bFiledCount / 12 Filed",
+                                        text = "$gstr3bFiledCount / $totalPeriods Filed",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = SkyBluePrimary
                                     )
@@ -466,36 +475,71 @@ fun ClientProfileScreen(
                 }
             }
 
-            // Monthly rows April -> March
-            items(FinancialYearHelper.fiscalMonths, key = { it.index }) { month ->
-                val gstr1 = returnsMap["${month.index}_${ReturnType.GSTR_1.name}"]
-                val gstr3b = returnsMap["${month.index}_${ReturnType.GSTR_3B.name}"]
-                MonthlyReturnCard(
-                    financialYear = selectedFy,
-                    month = month,
-                    gstr1 = gstr1,
-                    gstr3b = gstr3b,
-                    onClickGstr1 = { handleReturnTileTap(month.index, ReturnType.GSTR_1) },
-                    onClickGstr3b = { handleReturnTileTap(month.index, ReturnType.GSTR_3B) },
-                    onQuickFileGstr1 = {
-                        viewModel.quickMarkReturnFiled(month.index, ReturnType.GSTR_1) { result ->
-                            result.onSuccess {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("GSTR-1 (${month.shortName}) marked Filed.")
+            // Dynamic Return Rows: Quarterly (Q1..Q4) OR Monthly (April..March)
+            if (isQuarterly) {
+                items(FinancialYearHelper.fiscalQuarters, key = { it.endMonthIndex }) { quarter ->
+                    val gstr1 = returnsMap["${quarter.endMonthIndex}_${ReturnType.GSTR_1.name}"]
+                    val gstr3b = returnsMap["${quarter.endMonthIndex}_${ReturnType.GSTR_3B.name}"]
+                    PeriodReturnCard(
+                        periodTitle = FinancialYearHelper.quarterPeriodLabel(selectedFy, quarter),
+                        periodSubtitle = "Quarterly • FY $selectedFy",
+                        monthIndex = quarter.endMonthIndex,
+                        gstr1 = gstr1,
+                        gstr3b = gstr3b,
+                        onClickGstr1 = { handleReturnTileTap(quarter.endMonthIndex, ReturnType.GSTR_1) },
+                        onClickGstr3b = { handleReturnTileTap(quarter.endMonthIndex, ReturnType.GSTR_3B) },
+                        onQuickFileGstr1 = {
+                            viewModel.quickMarkReturnFiled(quarter.endMonthIndex, ReturnType.GSTR_1) { result ->
+                                result.onSuccess {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("GSTR-1 (${quarter.code}) marked Filed.")
+                                    }
+                                }
+                            }
+                        },
+                        onQuickFileGstr3b = {
+                            viewModel.quickMarkReturnFiled(quarter.endMonthIndex, ReturnType.GSTR_3B) { result ->
+                                result.onSuccess {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("GSTR-3B (${quarter.code}) marked Filed.")
+                                    }
                                 }
                             }
                         }
-                    },
-                    onQuickFileGstr3b = {
-                        viewModel.quickMarkReturnFiled(month.index, ReturnType.GSTR_3B) { result ->
-                            result.onSuccess {
-                                scope.launch {
-                                    snackbarHostState.showSnackbar("GSTR-3B (${month.shortName}) marked Filed.")
+                    )
+                }
+            } else {
+                items(FinancialYearHelper.fiscalMonths, key = { it.index }) { month ->
+                    val gstr1 = returnsMap["${month.index}_${ReturnType.GSTR_1.name}"]
+                    val gstr3b = returnsMap["${month.index}_${ReturnType.GSTR_3B.name}"]
+                    PeriodReturnCard(
+                        periodTitle = FinancialYearHelper.taxPeriodLabel(selectedFy, month.index),
+                        periodSubtitle = "FY $selectedFy",
+                        monthIndex = month.index,
+                        gstr1 = gstr1,
+                        gstr3b = gstr3b,
+                        onClickGstr1 = { handleReturnTileTap(month.index, ReturnType.GSTR_1) },
+                        onClickGstr3b = { handleReturnTileTap(month.index, ReturnType.GSTR_3B) },
+                        onQuickFileGstr1 = {
+                            viewModel.quickMarkReturnFiled(month.index, ReturnType.GSTR_1) { result ->
+                                result.onSuccess {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("GSTR-1 (${month.shortName}) marked Filed.")
+                                    }
+                                }
+                            }
+                        },
+                        onQuickFileGstr3b = {
+                            viewModel.quickMarkReturnFiled(month.index, ReturnType.GSTR_3B) { result ->
+                                result.onSuccess {
+                                    scope.launch {
+                                        snackbarHostState.showSnackbar("GSTR-3B (${month.shortName}) marked Filed.")
+                                    }
                                 }
                             }
                         }
-                    }
-                )
+                    )
+                }
             }
         }
     }
@@ -506,41 +550,15 @@ fun ClientProfileScreen(
             AddEditClientDialog(
                 initialClient = currentClient,
                 onDismiss = { showEditClientDialog = false },
-                onSave = { name, tradeName, status, gstUser, gstPass, ewbId, ewbPass ->
+                onSave = { name, tradeName, status, mobileNumber, filingFrequency ->
                     viewModel.updateClientDetails(
                         clientName = name,
                         tradeName = tradeName,
                         status = status,
-                        gstUsername = gstUser,
-                        gstPassword = gstPass,
-                        ewayBillId = ewbId,
-                        ewayBillPassword = ewbPass
+                        mobileNumber = mobileNumber,
+                        filingFrequency = filingFrequency
                     ) {
                         showEditClientDialog = false
-                    }
-                }
-            )
-        }
-
-        if (showEditPortalDialog) {
-            EditPortalCredentialsDialog(
-                clientName = currentClient.clientName,
-                initialGstUsername = currentClient.gstUsername,
-                initialGstPassword = currentClient.gstPassword,
-                initialEwayBillId = currentClient.ewayBillId,
-                initialEwayBillPassword = currentClient.ewayBillPassword,
-                onDismiss = { showEditPortalDialog = false },
-                onSave = { gstUser, gstPass, ewbId, ewbPass ->
-                    viewModel.updatePortalCredentials(
-                        gstUsername = gstUser,
-                        gstPassword = gstPass,
-                        ewayBillId = ewbId,
-                        ewayBillPassword = ewbPass
-                    ) {
-                        showEditPortalDialog = false
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Portal login details saved.")
-                        }
                     }
                 }
             )
@@ -598,6 +616,7 @@ fun ClientProfileScreen(
             BulkFilingStatusDialog(
                 clientName = currentClient.clientName,
                 financialYear = selectedFy,
+                filingFrequency = currentClient.filingFrequency,
                 onDismiss = { showBulkFilingDialog = false },
                 onApply = { months, types, status, filingDate, remarks, overwriteLocked ->
                     showBulkFilingDialog = false
@@ -684,9 +703,10 @@ fun ClientProfileScreen(
         )
     } else if (pendingPinAction != null) {
         val action = pendingPinAction!!
+        val freq = client?.filingFrequency ?: FilingFrequency.MONTHLY
         val (title, subtitle) = when (action) {
             is PendingPinAction.UnlockReturn -> "Unlock Filed ${action.returnType.displayName}" to
-                "This return for ${FinancialYearHelper.taxPeriodLabel(selectedFy, action.monthIndex)} is locked. Enter your Security PIN to authorize editing."
+                "This return for ${FinancialYearHelper.taxPeriodLabel(selectedFy, action.monthIndex, freq)} is locked. Enter your Security PIN to authorize editing."
             is PendingPinAction.BulkOverwrite -> "Verify Security PIN" to
                 "Enter your Security PIN to overwrite locked filed returns."
         }
@@ -703,10 +723,12 @@ fun ClientProfileScreen(
     }
 
     returnEditTarget?.let { target ->
+        val freq = client?.filingFrequency ?: FilingFrequency.MONTHLY
         ReturnEditorDialog(
             financialYear = selectedFy,
             monthIndex = target.monthIndex,
             returnType = target.returnType,
+            filingFrequency = freq,
             existingRecord = target.existing,
             wasUnlockedViaPin = target.authorizedUnlock,
             onDismiss = { returnEditTarget = null },
@@ -743,6 +765,8 @@ fun ClientProfileScreen(
 @Composable
 private fun ClientSummaryCard(
     client: ClientModel,
+    onCallClient: () -> Unit,
+    onAddMobileClick: () -> Unit,
     onToggleStatus: () -> Unit
 ) {
     Surface(
@@ -758,10 +782,13 @@ private fun ClientSummaryCard(
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
                     Text(
                         text = client.clientName,
                         style = MaterialTheme.typography.titleLarge,
@@ -774,9 +801,117 @@ private fun ClientSummaryCard(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FilingFrequencyPill(frequency = client.filingFrequency)
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 ClientStatusBadge(status = client.status)
+            }
+
+            HorizontalDivider()
+
+            // Client Contact & Direct Call Row
+            if (client.mobileNumber.isNotBlank()) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = TealSoftContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, TealSuccess.copy(alpha = 0.35f))
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Phone,
+                                contentDescription = null,
+                                tint = TealSuccess,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Column {
+                                Text(
+                                    text = "Client Mobile",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = client.mobileNumber,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = MonoFontFamily),
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                            }
+                        }
+
+                        Button(
+                            onClick = onCallClient,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = TealSuccess,
+                                contentColor = Color.White
+                            ),
+                            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
+                            modifier = Modifier.testTag("profile_call_client_btn")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Call,
+                                contentDescription = "Call Client",
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text("Call", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable(onClick = onAddMobileClick)
+                        .testTag("profile_add_mobile_prompt")
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Filled.Phone,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "No mobile number saved",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Text(
+                            text = "+ Add Number",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = SkyBluePrimary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
             }
 
             HorizontalDivider()
@@ -962,9 +1097,10 @@ private fun ClientNotesNarrationCard(
 }
 
 @Composable
-private fun MonthlyReturnCard(
-    financialYear: String,
-    month: FiscalMonth,
+private fun PeriodReturnCard(
+    periodTitle: String,
+    periodSubtitle: String,
+    monthIndex: Int,
     gstr1: GstReturnRecord?,
     gstr3b: GstReturnRecord?,
     onClickGstr1: () -> Unit,
@@ -972,8 +1108,6 @@ private fun MonthlyReturnCard(
     onQuickFileGstr1: () -> Unit,
     onQuickFileGstr3b: () -> Unit
 ) {
-    val taxPeriod = FinancialYearHelper.taxPeriodLabel(financialYear, month.index)
-
     Surface(
         shape = MaterialTheme.shapes.medium,
         color = MaterialTheme.colorScheme.surface,
@@ -991,12 +1125,13 @@ private fun MonthlyReturnCard(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = taxPeriod,
+                    text = periodTitle,
                     style = MaterialTheme.typography.titleSmall,
-                    color = MaterialTheme.colorScheme.onSurface
+                    color = MaterialTheme.colorScheme.onSurface,
+                    fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = "FY $financialYear",
+                    text = periodSubtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1011,20 +1146,20 @@ private fun MonthlyReturnCard(
                     record = gstr1,
                     onClick = onClickGstr1,
                     onQuickFile = onQuickFileGstr1,
-                    quickFileTag = "quick_file_${month.index}_gstr1",
+                    quickFileTag = "quick_file_${monthIndex}_gstr1",
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("return_tile_${month.index}_gstr1")
+                        .testTag("return_tile_${monthIndex}_gstr1")
                 )
                 SingleReturnTile(
                     returnType = ReturnType.GSTR_3B,
                     record = gstr3b,
                     onClick = onClickGstr3b,
                     onQuickFile = onQuickFileGstr3b,
-                    quickFileTag = "quick_file_${month.index}_gstr3b",
+                    quickFileTag = "quick_file_${monthIndex}_gstr3b",
                     modifier = Modifier
                         .weight(1f)
-                        .testTag("return_tile_${month.index}_gstr3b")
+                        .testTag("return_tile_${monthIndex}_gstr3b")
                 )
             }
         }

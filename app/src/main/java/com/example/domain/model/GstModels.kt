@@ -41,11 +41,34 @@ enum class FilingStatus(val label: String) {
     }
 }
 
+enum class FilingFrequency(val label: String, val shortLabel: String) {
+    MONTHLY("Monthly", "Monthly"),
+    QUARTERLY("Quarterly (QRMP)", "Quarterly");
+
+    companion object {
+        fun fromString(value: String?): FilingFrequency =
+            entries.firstOrNull {
+                it.name.equals(value, ignoreCase = true) ||
+                    it.label.equals(value, ignoreCase = true) ||
+                    it.shortLabel.equals(value, ignoreCase = true)
+            } ?: MONTHLY
+    }
+}
+
 data class FiscalMonth(
     val index: Int,
     val shortName: String,
     val fullName: String,
     val calendarMonth: Int,
+    val isSecondCalendarYear: Boolean
+)
+
+data class FiscalQuarter(
+    val quarterNumber: Int,
+    val code: String,
+    val shortRange: String,
+    val fullRange: String,
+    val endMonthIndex: Int,
     val isSecondCalendarYear: Boolean
 )
 
@@ -79,6 +102,15 @@ object FinancialYearHelper {
         FiscalMonth(11, "Mar", "March", 3, true)
     )
 
+    val fiscalQuarters: List<FiscalQuarter> = listOf(
+        FiscalQuarter(1, "Q1", "Apr – Jun", "April – June", 2, false),
+        FiscalQuarter(2, "Q2", "Jul – Sep", "July – September", 5, false),
+        FiscalQuarter(3, "Q3", "Oct – Dec", "October – December", 8, false),
+        FiscalQuarter(4, "Q4", "Jan – Mar", "January – March", 11, true)
+    )
+
+    val quarterEndMonthIndices: Set<Int> = fiscalQuarters.map { it.endMonthIndex }.toSet()
+
     fun startYearOf(financialYear: String): Int {
         return financialYear.substringBefore("-").toIntOrNull() ?: 2026
     }
@@ -89,7 +121,25 @@ object FinancialYearHelper {
         return if (month.isSecondCalendarYear) startYear + 1 else startYear
     }
 
-    fun taxPeriodLabel(financialYear: String, monthIndex: Int): String {
+    fun quarterForEndMonthIndex(monthIndex: Int): FiscalQuarter? {
+        return fiscalQuarters.firstOrNull { it.endMonthIndex == monthIndex }
+    }
+
+    fun quarterPeriodLabel(financialYear: String, quarter: FiscalQuarter): String {
+        val year = startYearOf(financialYear) + if (quarter.isSecondCalendarYear) 1 else 0
+        return "${quarter.code} (${quarter.shortRange} $year)"
+    }
+
+    fun taxPeriodLabel(
+        financialYear: String,
+        monthIndex: Int,
+        frequency: FilingFrequency = FilingFrequency.MONTHLY
+    ): String {
+        if (frequency == FilingFrequency.QUARTERLY) {
+            val quarter = quarterForEndMonthIndex(monthIndex)
+                ?: fiscalQuarters.getOrElse(monthIndex / 3) { fiscalQuarters.first() }
+            return quarterPeriodLabel(financialYear, quarter)
+        }
         val month = fiscalMonths.getOrElse(monthIndex) { fiscalMonths.first() }
         val year = calendarYearFor(financialYear, monthIndex)
         return "${month.fullName} $year"
@@ -97,6 +147,15 @@ object FinancialYearHelper {
 
     fun monthName(monthIndex: Int): String {
         return fiscalMonths.getOrElse(monthIndex) { fiscalMonths.first() }.fullName
+    }
+
+    fun periodShortName(monthIndex: Int, frequency: FilingFrequency = FilingFrequency.MONTHLY): String {
+        if (frequency == FilingFrequency.QUARTERLY) {
+            val quarter = quarterForEndMonthIndex(monthIndex)
+                ?: fiscalQuarters.getOrElse(monthIndex / 3) { fiscalQuarters.first() }
+            return "${quarter.code} (${quarter.shortRange})"
+        }
+        return fiscalMonths.getOrElse(monthIndex) { fiscalMonths.first() }.shortName
     }
 
     fun currentFinancialYear(): String {
@@ -122,6 +181,19 @@ object FinancialYearHelper {
             if (currentIdx > 0) (0 until currentIdx).toList() else listOf(0)
         } else {
             (0..11).toList()
+        }
+    }
+
+    fun previousQuarterEndIndicesFor(financialYear: String): List<Int> {
+        val currentFy = currentFinancialYear()
+        return if (financialYear == currentFy) {
+            val currentIdx = currentFiscalMonthIndex()
+            val completedOrCurrent = fiscalQuarters
+                .filter { it.endMonthIndex <= currentIdx }
+                .map { it.endMonthIndex }
+            completedOrCurrent.ifEmpty { listOf(fiscalQuarters.first().endMonthIndex) }
+        } else {
+            fiscalQuarters.map { it.endMonthIndex }
         }
     }
 
@@ -152,40 +224,13 @@ object FinancialYearHelper {
 
 }
 
-enum class PortalType(
-    val label: String,
-    val shortLabel: String,
-    val loginUrl: String,
-    val allowedHost: String
-) {
-    GST_PORTAL(
-        label = "GST Portal",
-        shortLabel = "GST",
-        loginUrl = "https://services.gst.gov.in/services/login",
-        allowedHost = "services.gst.gov.in"
-    ),
-    EWAY_BILL(
-        label = "E-Way Bill Portal",
-        shortLabel = "E-Way Bill",
-        loginUrl = "https://ewaybillgst.gov.in/login.aspx",
-        allowedHost = "ewaybillgst.gov.in"
-    );
-
-    companion object {
-        fun fromString(value: String?): PortalType =
-            entries.firstOrNull { it.name.equals(value, ignoreCase = true) } ?: GST_PORTAL
-    }
-}
-
 data class ClientModel(
     val id: String = "",
     val clientName: String,
     val tradeName: String,
     val status: ClientStatus = ClientStatus.ACTIVE,
-    val gstUsername: String = "",
-    val gstPassword: String = "",
-    val ewayBillId: String = "",
-    val ewayBillPassword: String = "",
+    val mobileNumber: String = "",
+    val filingFrequency: FilingFrequency = FilingFrequency.MONTHLY,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )

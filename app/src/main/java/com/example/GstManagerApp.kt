@@ -11,14 +11,16 @@ import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
 
 class AppContainer(application: Application) {
-    val cryptoManager: KeystoreCryptoManager = KeystoreCryptoManager()
-    val auth: FirebaseAuth = Firebase.auth
-    val firestore: FirebaseFirestore = FirebaseFirestore.getInstance(
-        application.getString(R.string.firestore_database_id)
-    )
-    val preferences: AppPreferencesDataStore = AppPreferencesDataStore(application)
-    val repository: GstRepository = GstRepository(firestore = firestore, auth = auth)
-    val exportGenerator: BackupExportGenerator = BackupExportGenerator(cryptoManager)
+    val cryptoManager: KeystoreCryptoManager by lazy { KeystoreCryptoManager() }
+    val auth: FirebaseAuth by lazy { Firebase.auth }
+    val firestore: FirebaseFirestore by lazy {
+        FirebaseFirestore.getInstance(
+            application.getString(R.string.firestore_database_id)
+        )
+    }
+    val preferences: AppPreferencesDataStore by lazy { AppPreferencesDataStore(application) }
+    val repository: GstRepository by lazy { GstRepository(firestore = firestore, auth = auth) }
+    val exportGenerator: BackupExportGenerator by lazy { BackupExportGenerator(cryptoManager) }
 }
 
 class GstManagerApp : Application() {

@@ -34,6 +34,50 @@ jobs:
             -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 \
             -dname "CN=Android Debug,O=Android,C=US"
 
+      - name: Create placeholder google-services.json
+        # The real file holds the project's live Firebase/OAuth config and is kept out of
+        # git (see app/google-services.json, intentionally not committed). Without any
+        # file the Google Services Gradle plugin skips generating resources such as
+        # R.string.default_web_client_id, which GoogleAuthHelper.kt reads, so the Kotlin
+        # compile step fails. This writes a non-secret placeholder with the same package
+        # name so the plugin still generates those resources; Google Sign-In will not
+        # actually work with it, but the rest of the app builds and tests run.
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            cat > app/google-services.json <<'EOF'
+          {
+            "project_info": {
+              "project_number": "000000000000",
+              "project_id": "ci-placeholder-project",
+              "storage_bucket": "ci-placeholder-project.appspot.com"
+            },
+            "client": [
+              {
+                "client_info": {
+                  "mobilesdk_app_id": "1:000000000000:android:0000000000000000000000",
+                  "android_client_info": {
+                    "package_name": "com.aistudio.gstclientmanager.anvikx"
+                  }
+                },
+                "oauth_client": [
+                  {
+                    "client_id": "000000000000-ciplaceholder.apps.googleusercontent.com",
+                    "client_type": 3
+                  }
+                ],
+                "api_key": [
+                  { "current_key": "AIzaSyCIPlaceholderKeyNotReal00000000" }
+                ],
+                "services": {
+                  "appinvite_service": { "other_platform_oauth_client": [] }
+                }
+              }
+            ],
+            "configuration_version": "1"
+          }
+          EOF
+          fi
+
       - name: Debug build
         run: ./gradlew assembleDebug --stacktrace
 

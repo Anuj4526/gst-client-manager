@@ -18,8 +18,6 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.Logout
-import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.Info
@@ -97,9 +95,6 @@ private enum class SettingsPatternPurpose {
 @Composable
 fun SettingsScreen(
     viewModel: MainViewModel,
-    userDisplayName: String,
-    userEmail: String,
-    onSignOut: () -> Unit,
     onNavigateToBackup: () -> Unit,
     onNavigateToAbout: () -> Unit,
     onNavigateToPrivacyPolicy: () -> Unit
@@ -120,7 +115,6 @@ fun SettingsScreen(
     var activatePatternAfterSetup by remember { mutableStateOf(false) }
     var pendingPatternVerifyPurpose by remember { mutableStateOf<SettingsPatternPurpose?>(null) }
 
-    var showSignOutConfirm by remember { mutableStateOf(false) }
 
     val biometricAvailable = remember(context) { BiometricHelper.canUseBiometric(context) }
 
@@ -261,7 +255,7 @@ fun SettingsScreen(
 
             // Account Section
             item {
-                SettingsSectionCard(title = "Account", icon = Icons.Filled.Person) {
+                SettingsSectionCard(title = "Data & Privacy", icon = Icons.Filled.Storage) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -269,37 +263,26 @@ fun SettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Filled.AccountCircle,
-                            contentDescription = "Google Account",
+                            imageVector = Icons.Filled.Storage,
+                            contentDescription = "Stored on this device",
                             tint = SkyBluePrimary,
                             modifier = Modifier.size(32.dp)
                         )
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = userDisplayName.ifBlank { "Google Account" },
+                                text = "No account, no login",
                                 style = MaterialTheme.typography.bodyLarge,
                                 fontWeight = FontWeight.Medium,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
-                            if (userEmail.isNotBlank()) {
-                                Text(
-                                    text = userEmail,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
+                            Text(
+                                text = "Every client, return and note is stored only on this phone. Use Backup to keep a copy elsewhere.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         }
                     }
-                    HorizontalDivider()
-                    SettingsNavRow(
-                        icon = Icons.AutoMirrored.Filled.Logout,
-                        title = "Sign Out",
-                        subtitle = "Switch Google account on this device",
-                        tint = DangerRed,
-                        testTag = "settings_sign_out_row",
-                        onClick = { showSignOutConfirm = true }
-                    )
                 }
             }
 
@@ -543,31 +526,6 @@ fun SettingsScreen(
                 }
             },
             onDismiss = { pendingPatternVerifyPurpose = null }
-        )
-    }
-
-    if (showSignOutConfirm) {
-        AlertDialog(
-            onDismissRequest = { showSignOutConfirm = false },
-            title = { Text("Sign Out?") },
-            text = {
-                Text("Your client records, GST return history, and notes are safely saved to your account. Sign back in anytime with Google.")
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        showSignOutConfirm = false
-                        onSignOut()
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = DangerRed),
-                    modifier = Modifier.testTag("confirm_sign_out_button")
-                ) {
-                    Text("Sign Out")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showSignOutConfirm = false }) { Text("Cancel") }
-            }
         )
     }
 }

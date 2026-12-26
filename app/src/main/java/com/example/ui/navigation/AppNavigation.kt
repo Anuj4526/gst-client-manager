@@ -92,15 +92,11 @@ private val mainTabs = listOf(
 @Composable
 fun GstManagerNavRoot(
     appContainer: AppContainer,
-    mainViewModel: MainViewModel,
-    userUid: String,
-    userDisplayName: String,
-    userEmail: String,
-    onSignOut: () -> Unit
+    mainViewModel: MainViewModel
 ) {
     val navController = rememberNavController()
     val backupViewModel: BackupViewModel = viewModel(
-        key = "backup_$userUid",
+        key = "backup",
         factory = BackupViewModel.Factory(appContainer)
     )
 
@@ -230,9 +226,6 @@ fun GstManagerNavRoot(
                         composable(AppRoutes.SETTINGS) {
                             SettingsScreen(
                                 viewModel = mainViewModel,
-                                userDisplayName = userDisplayName,
-                                userEmail = userEmail,
-                                onSignOut = onSignOut,
                                 onNavigateToBackup = { navigateTopTab(AppRoutes.BACKUP) },
                                 onNavigateToAbout = { navController.navigate(AppRoutes.ABOUT) },
                                 onNavigateToPrivacyPolicy = { navController.navigate(AppRoutes.PRIVACY_POLICY) }
@@ -245,7 +238,7 @@ fun GstManagerNavRoot(
                         ) { entry ->
                             val clientId = entry.arguments?.getString("clientId").orEmpty()
                             val profileVm: ClientProfileViewModel = viewModel(
-                                key = "client_profile_${userUid}_$clientId",
+                                key = "client_profile_$clientId",
                                 factory = ClientProfileViewModel.Factory(clientId, appContainer)
                             )
                             ClientProfileScreen(

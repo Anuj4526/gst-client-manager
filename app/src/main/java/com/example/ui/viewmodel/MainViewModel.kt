@@ -15,8 +15,6 @@ import com.example.domain.model.DashboardMetrics
 import com.example.domain.model.FilingFrequency
 import com.example.domain.model.FinancialYearHelper
 import com.example.domain.model.NoteModel
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -167,15 +165,6 @@ class MainViewModel(
 
     fun clearSyncError() {
         _syncErrorMessage.value = null
-    }
-
-    fun syncUserProfile(user: FirebaseUser) {
-        viewModelScope.launch {
-            repository.ensureUserProfile(user).onFailure { err ->
-                _syncErrorMessage.value = "Could not update your account profile. Please check your connection."
-                Log.e("MainViewModel", "syncUserProfile failed", err)
-            }
-        }
     }
 
     fun selectDashboardFinancialYear(fy: String) {
@@ -347,22 +336,9 @@ class MainViewModel(
     }
 
     private fun handleFlowException(source: String, e: Throwable) {
-        val rootCause = if (e is CancellationException) e.cause else e
-        if (rootCause is FirebaseFirestoreException) {
-            Log.e("MainViewModel", "Sync stream error in $source: ${rootCause.code}", rootCause)
-            _syncErrorMessage.value = when (rootCause.code) {
-                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                    "Session expired. Please sign in again with your Google account."
-                FirebaseFirestoreException.Code.UNAVAILABLE ->
-                    "Connection unavailable. Changes will sync automatically when online."
-                else -> "Unable to sync right now. Please check your internet connection."
-            }
-        } else if (e is CancellationException) {
-            throw e
-        } else {
-            Log.e("MainViewModel", "Unexpected stream error in $source", e)
-            _syncErrorMessage.value = "Unable to load records right now."
-        }
+        if (e is CancellationException) throw e
+        Log.e("MainViewModel", "Unexpected stream error in $source", e)
+        _syncErrorMessage.value = "Unable to load records right now."
     }
 
     class Factory(private val container: AppContainer) : ViewModelProvider.Factory {

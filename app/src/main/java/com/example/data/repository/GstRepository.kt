@@ -1,10 +1,10 @@
 package com.example.data.repository
 
-import com.example.data.firebase.FirestoreClient
-import com.example.data.firebase.FirestoreGstReturn
-import com.example.data.firebase.FirestoreNote
-import com.example.data.firebase.OperationType
-import com.example.data.firebase.handleFirestoreError
+import androidx.room.withTransaction
+import com.example.data.local.AppDatabase
+import com.example.data.local.ClientEntity
+import com.example.data.local.GstReturnEntity
+import com.example.data.local.NoteEntity
 import com.example.domain.model.ClientModel
 import com.example.domain.model.ClientStatus
 import com.example.domain.model.DashboardMetrics
@@ -15,20 +15,14 @@ import com.example.domain.model.FinancialYearHelper
 import com.example.domain.model.GstReturnRecord
 import com.example.domain.model.NoteModel
 import com.example.domain.model.ReturnType
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.FirebaseUser
-import com.google.firebase.firestore.DocumentSnapshot
-import com.google.firebase.firestore.FieldValue
-import com.google.firebase.firestore.FirebaseFirestore
-import com.google.firebase.firestore.snapshots
 import com.squareup.moshi.JsonClass
+import java.util.UUID
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
 
 @JsonClass(generateAdapter = true)
@@ -77,91 +71,44 @@ data class FullBackupPayload(
     val notes: List<BackupNoteDto>
 )
 
-class GstRepository(
-    private val firestore: FirebaseFirestore,
-    private val auth: FirebaseAuth
-) {
-    private val safeDocIdRegex = Regex("^[a-zA-Z0-9_\\-]+$")
+/**
+ * All reads and writes go to the on-device Room database ([AppDatabase]) only. There is no
+ * account, no server and no network call anywhere in this class: everything the user adds stays
+ * on this phone, and the only way data leaves is the explicit export/backup file in [BackupScreen].
+ */
+class GstRepository(private val database: AppDatabase) {
 
-    private fun currentUid(): String? = auth.currentUser?.uid
+    private val clientDao = database.clientDao()
+    private val gstReturnDao = database.gstReturnDao()
+    private val noteDao = database.noteDao()
 
-    private fun requireUid(): String =
-        currentUid() ?: throw IllegalStateException("Please sign in with Google to access your cloud records.")
+    private val safeIdRegex = Regex("^[a-zA-Z0-9_\\-]+$")
 
-    private fun userDocRef(uid: String) = firestore.collection("users").document(uid)
-    private fun clientsCol(uid: String) = userDocRef(uid).collection("clients")
-    private fun returnsCol(uid: String) = userDocRef(uid).collection("gst_returns")
-    private fun notesCol(uid: String) = userDocRef(uid).collection("notes")
+    private fun newId(): String = UUID.randomUUID().toString()
 
-    private fun buildReturnDocId(
+    private fun buildReturnId(
         clientId: String,
         financialYear: String,
         monthIndex: Int,
         returnType: ReturnType
     ): String = "${clientId}_${financialYear}_${monthIndex}_${returnType.name}"
 
-    suspend fun ensureUserProfile(user: FirebaseUser): Result<Unit> = withContext(Dispatchers.IO) {
-        val uid = user.uid
-        val path = "users/$uid"
-        try {
-            val docRef = userDocRef(uid)
-            val snapshot = docRef.get().await()
-            val safeName = (user.displayName ?: "").trim().take(100)
-            val safeEmail = (user.email ?: "").trim().take(200)
-            if (!snapshot.exists()) {
-                val payload = mapOf(
-                    "displayName" to safeName,
-                    "email" to safeEmail,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
-            } else {
-                val update = mapOf(
-                    "displayName" to safeName,
-                    "email" to safeEmail,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.update(update).await()
-            }
-            Result.success(Unit)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            try {
-                handleFirestoreError(e, OperationType.WRITE, path)
-            } catch (wrapped: RuntimeException) {
-                Result.failure(wrapped)
-            }
-        }
-    }
+    // ----- Clients -----
 
-    fun observeAllClients(): Flow<List<ClientModel>> {
-        val uid = currentUid() ?: return flowOf(emptyList())
-        return clientsCol(uid).snapshots().map { snapshot ->
-            snapshot.documents
-                .mapNotNull { doc -> doc.toClientModel() }
-                .sortedByDescending { it.updatedAt }
-        }
-    }
+    fun observeAllClients(): Flow<List<ClientModel>> =
+        clientDao.observeAll().map { list -> list.map { it.toModel() } }
 
     fun observeClientById(clientId: String): Flow<ClientModel?> {
-        val uid = currentUid() ?: return flowOf(null)
-        if (clientId.isBlank() || !safeDocIdRegex.matches(clientId)) return flowOf(null)
-        return clientsCol(uid).document(clientId).snapshots().map { doc ->
-            if (doc.exists()) doc.toClientModel() else null
-        }
+        if (clientId.isBlank()) return flowOf(null)
+        return clientDao.observeById(clientId).map { it?.toModel() }
     }
 
     fun observeDashboardMetrics(
         financialYear: String,
         selectedMonthIndex: Int?
     ): Flow<DashboardMetrics> {
-        val uid = currentUid() ?: return flowOf(DashboardMetrics())
-        val returnsFlow = returnsCol(uid)
-            .whereEqualTo("financialYear", financialYear)
-            .snapshots()
-            .map { snapshot -> snapshot.documents.mapNotNull { it.toGstReturnRecord() } }
+        val returnsFlow = gstReturnDao.observeForYear(financialYear)
+            .map { list -> list.map { it.toModel() } }
 
         return combine(observeAllClients(), returnsFlow) { clients, returnRecords ->
             val activeClients = clients.filter { it.status == ClientStatus.ACTIVE }
@@ -250,7 +197,6 @@ class GstRepository(
         mobileNumber: String = "",
         filingFrequency: FilingFrequency = FilingFrequency.MONTHLY
     ): Result<String> = withContext(Dispatchers.IO) {
-        val uid = requireUid()
         val cleanedName = clientName.trim().take(150)
         val cleanedTrade = tradeName.trim().take(150)
         val cleanedMobile = mobileNumber.trim().take(20)
@@ -258,123 +204,72 @@ class GstRepository(
             return@withContext Result.failure(IllegalArgumentException("Client Name is required."))
         }
 
-        val isCreate = id.isBlank()
-        val docRef = if (isCreate) clientsCol(uid).document() else clientsCol(uid).document(id)
-        val path = "users/$uid/clients/${docRef.id}"
         try {
-            if (isCreate) {
-                val payload = mapOf(
-                    "clientName" to cleanedName,
-                    "tradeName" to cleanedTrade,
-                    "status" to status.name,
-                    "mobileNumber" to cleanedMobile,
-                    "filingFrequency" to filingFrequency.name,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
-            } else {
-                val update = mapOf(
-                    "clientName" to cleanedName,
-                    "tradeName" to cleanedTrade,
-                    "status" to status.name,
-                    "mobileNumber" to cleanedMobile,
-                    "filingFrequency" to filingFrequency.name,
-                    "gstUsername" to FieldValue.delete(),
-                    "gstPassword" to FieldValue.delete(),
-                    "ewayBillId" to FieldValue.delete(),
-                    "ewayBillPassword" to FieldValue.delete(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.update(update).await()
-            }
-            Result.success(docRef.id)
+            val now = System.currentTimeMillis()
+            val existing = if (id.isNotBlank()) clientDao.getByIdOnce(id) else null
+            val resolvedId = id.ifBlank { newId() }
+            val entity = ClientEntity(
+                id = resolvedId,
+                clientName = cleanedName,
+                tradeName = cleanedTrade,
+                status = status.name,
+                mobileNumber = cleanedMobile,
+                filingFrequency = filingFrequency.name,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now
+            )
+            clientDao.upsert(entity)
+            Result.success(resolvedId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            try {
-                handleFirestoreError(e, if (isCreate) OperationType.CREATE else OperationType.UPDATE, path)
-            } catch (wrapped: RuntimeException) {
-                Result.failure(wrapped)
-            }
+            Result.failure(e)
         }
     }
 
     suspend fun updateClientStatus(clientId: String, status: ClientStatus): Result<Unit> =
         withContext(Dispatchers.IO) {
-            val uid = requireUid()
-            val path = "users/$uid/clients/$clientId"
             try {
+                val existing = clientDao.getByIdOnce(clientId)
+                    ?: return@withContext Result.failure(IllegalStateException("Client not found."))
                 // Inactive clients' historical records are NEVER deleted.
-                clientsCol(uid).document(clientId).update(
-                    mapOf(
-                        "status" to status.name,
-                        "updatedAt" to FieldValue.serverTimestamp()
-                    )
-                ).await()
+                clientDao.upsert(
+                    existing.copy(status = status.name, updatedAt = System.currentTimeMillis())
+                )
                 Result.success(Unit)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
-                try {
-                    handleFirestoreError(e, OperationType.UPDATE, path)
-                } catch (wrapped: RuntimeException) {
-                    Result.failure(wrapped)
-                }
+                Result.failure(e)
             }
         }
 
     suspend fun deleteClient(clientId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        val uid = requireUid()
-        val path = "users/$uid/clients/$clientId"
         try {
-            val clientReturns = returnsCol(uid).whereEqualTo("clientId", clientId).get().await()
-            val linkedNotes = notesCol(uid).whereEqualTo("clientId", clientId).get().await()
-
-            val operations = mutableListOf<suspend (com.google.firebase.firestore.WriteBatch) -> Unit>()
-            for (retDoc in clientReturns.documents) {
-                operations.add { batch -> batch.delete(retDoc.reference) }
+            database.withTransaction {
+                gstReturnDao.deleteForClient(clientId)
+                noteDao.detachClient(clientId, System.currentTimeMillis())
+                clientDao.deleteById(clientId)
             }
-            for (noteDoc in linkedNotes.documents) {
-                operations.add { batch ->
-                    batch.update(
-                        noteDoc.reference,
-                        mapOf(
-                            "clientId" to null,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                    )
-                }
-            }
-            operations.add { batch -> batch.delete(clientsCol(uid).document(clientId)) }
-            commitChunkedBatches(operations)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            try {
-                handleFirestoreError(e, OperationType.DELETE, path)
-            } catch (wrapped: RuntimeException) {
-                Result.failure(wrapped)
-            }
+            Result.failure(e)
         }
     }
+
+    // ----- Returns -----
 
     fun observeReturnsForClientYear(
         clientId: String,
         financialYear: String
     ): Flow<List<GstReturnRecord>> {
-        val uid = currentUid() ?: return flowOf(emptyList())
         if (clientId.isBlank()) return flowOf(emptyList())
-        return returnsCol(uid)
-            .whereEqualTo("clientId", clientId)
-            .whereEqualTo("financialYear", financialYear)
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents
-                    .mapNotNull { it.toGstReturnRecord() }
-                    .sortedWith(compareBy<GstReturnRecord> { it.monthIndex }.thenBy { it.returnType.name })
-            }
+        return gstReturnDao.observeForClientYear(clientId, financialYear).map { list ->
+            list.map { it.toModel() }
+                .sortedWith(compareBy<GstReturnRecord> { it.monthIndex }.thenBy { it.returnType.name })
+        }
     }
 
     suspend fun saveGstReturn(
@@ -388,7 +283,6 @@ class GstRepository(
         authorizedUnlock: Boolean,
         filingFrequency: FilingFrequency = FilingFrequency.MONTHLY
     ): Result<Unit> = withContext(Dispatchers.IO) {
-        val uid = requireUid()
         val cleanedDate = actualFilingDate.trim().take(20)
         val cleanedRemarks = remarks.trim().take(500)
         if (filingStatus == FilingStatus.FILED && cleanedDate.isEmpty()) {
@@ -397,15 +291,11 @@ class GstRepository(
             )
         }
 
-        val effectiveDate = if (filingStatus == FilingStatus.FILED) cleanedDate else ""
-        val taxPeriod = FinancialYearHelper.taxPeriodLabel(financialYear, monthIndex, filingFrequency).take(40)
-        val docId = buildReturnDocId(clientId, financialYear, monthIndex, returnType)
-        val docRef = returnsCol(uid).document(docId)
-        val path = "users/$uid/gst_returns/$docId"
-
         try {
-            val existingSnap = docRef.get().await()
-            val existing = if (existingSnap.exists()) existingSnap.toGstReturnRecord() else null
+            val effectiveDate = if (filingStatus == FilingStatus.FILED) cleanedDate else ""
+            val taxPeriod = FinancialYearHelper.taxPeriodLabel(financialYear, monthIndex, filingFrequency).take(40)
+            val docId = buildReturnId(clientId, financialYear, monthIndex, returnType)
+            val existing = gstReturnDao.getByIdOnce(docId)
 
             if (existing != null && existing.isLocked && !authorizedUnlock) {
                 return@withContext Result.failure(
@@ -413,42 +303,28 @@ class GstRepository(
                 )
             }
 
+            val now = System.currentTimeMillis()
             val willBeLocked = filingStatus == FilingStatus.FILED
-            if (existing == null) {
-                val payload = mapOf(
-                    "clientId" to clientId,
-                    "financialYear" to financialYear,
-                    "monthIndex" to monthIndex,
-                    "returnType" to returnType.name,
-                    "filingStatus" to filingStatus.name,
-                    "actualFilingDate" to effectiveDate,
-                    "taxPeriod" to taxPeriod,
-                    "remarks" to cleanedRemarks,
-                    "locked" to willBeLocked,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.set(payload).await()
-            } else {
-                val update = mapOf(
-                    "filingStatus" to filingStatus.name,
-                    "actualFilingDate" to effectiveDate,
-                    "taxPeriod" to taxPeriod,
-                    "remarks" to cleanedRemarks,
-                    "locked" to willBeLocked,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.update(update).await()
-            }
+            val entity = GstReturnEntity(
+                id = docId,
+                clientId = clientId,
+                financialYear = financialYear,
+                monthIndex = monthIndex,
+                returnType = returnType.name,
+                filingStatus = filingStatus.name,
+                actualFilingDate = effectiveDate,
+                taxPeriod = taxPeriod,
+                remarks = cleanedRemarks,
+                isLocked = willBeLocked,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now
+            )
+            gstReturnDao.upsert(entity)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            try {
-                handleFirestoreError(e, OperationType.WRITE, path)
-            } catch (wrapped: RuntimeException) {
-                Result.failure(wrapped)
-            }
+            Result.failure(e)
         }
     }
 
@@ -463,7 +339,6 @@ class GstRepository(
         overwriteLocked: Boolean,
         filingFrequency: FilingFrequency = FilingFrequency.MONTHLY
     ): Result<Int> = withContext(Dispatchers.IO) {
-        val uid = requireUid()
         val cleanedMonths = monthIndices.distinct().filter { it in 0..11 }
         val cleanedTypes = returnTypes.distinct()
         if (cleanedMonths.isEmpty() || cleanedTypes.isEmpty()) {
@@ -479,26 +354,20 @@ class GstRepository(
             ""
         }
         val cleanedRemarks = remarks.trim().take(500)
-        val path = "users/$uid/gst_returns"
 
         try {
-            val existingDocs = returnsCol(uid)
-                .whereEqualTo("clientId", clientId)
-                .whereEqualTo("financialYear", financialYear)
-                .get()
-                .await()
-                .documents
-                .mapNotNull { it.toGstReturnRecord() }
+            val existingByDocId = gstReturnDao.getForClientYearOnce(clientId, financialYear)
                 .associateBy { it.id }
 
-            val operations = mutableListOf<suspend (com.google.firebase.firestore.WriteBatch) -> Unit>()
+            val now = System.currentTimeMillis()
+            val toUpsert = mutableListOf<GstReturnEntity>()
             var updatedCount = 0
 
             for (monthIndex in cleanedMonths) {
                 val taxPeriod = FinancialYearHelper.taxPeriodLabel(financialYear, monthIndex, filingFrequency).take(40)
                 for (returnType in cleanedTypes) {
-                    val docId = buildReturnDocId(clientId, financialYear, monthIndex, returnType)
-                    val existing = existingDocs[docId]
+                    val docId = buildReturnId(clientId, financialYear, monthIndex, returnType)
+                    val existing = existingByDocId[docId]
                     if (existing != null && existing.isLocked && !overwriteLocked) {
                         continue
                     }
@@ -510,58 +379,42 @@ class GstRepository(
                         existing?.remarks ?: ""
                     }.take(500)
 
-                    val docRef = returnsCol(uid).document(docId)
-                    if (existing == null) {
-                        val payload = mapOf(
-                            "clientId" to clientId,
-                            "financialYear" to financialYear,
-                            "monthIndex" to monthIndex,
-                            "returnType" to returnType.name,
-                            "filingStatus" to filingStatus.name,
-                            "actualFilingDate" to effectiveDate,
-                            "taxPeriod" to taxPeriod,
-                            "remarks" to resolvedRemarks,
-                            "locked" to willBeLocked,
-                            "createdAt" to FieldValue.serverTimestamp(),
-                            "updatedAt" to FieldValue.serverTimestamp()
+                    toUpsert.add(
+                        GstReturnEntity(
+                            id = docId,
+                            clientId = clientId,
+                            financialYear = financialYear,
+                            monthIndex = monthIndex,
+                            returnType = returnType.name,
+                            filingStatus = filingStatus.name,
+                            actualFilingDate = effectiveDate,
+                            taxPeriod = taxPeriod,
+                            remarks = resolvedRemarks,
+                            isLocked = willBeLocked,
+                            createdAt = existing?.createdAt ?: now,
+                            updatedAt = now
                         )
-                        operations.add { batch -> batch.set(docRef, payload) }
-                    } else {
-                        val update = mapOf(
-                            "filingStatus" to filingStatus.name,
-                            "actualFilingDate" to effectiveDate,
-                            "taxPeriod" to taxPeriod,
-                            "remarks" to resolvedRemarks,
-                            "locked" to willBeLocked,
-                            "updatedAt" to FieldValue.serverTimestamp()
-                        )
-                        operations.add { batch -> batch.update(docRef, update) }
-                    }
+                    )
                     updatedCount++
                 }
             }
 
-            if (operations.isNotEmpty()) {
-                commitChunkedBatches(operations)
+            if (toUpsert.isNotEmpty()) {
+                gstReturnDao.upsertAll(toUpsert)
             }
             Result.success(updatedCount)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            try {
-                handleFirestoreError(e, OperationType.WRITE, path)
-            } catch (wrapped: RuntimeException) {
-                Result.failure(wrapped)
-            }
+            Result.failure(e)
         }
     }
 
+    // ----- Notes -----
+
     fun observeAllNotesWithClient(): Flow<List<NoteModel>> {
-        val uid = currentUid() ?: return flowOf(emptyList())
-        val notesFlow = notesCol(uid).snapshots().map { snapshot ->
-            snapshot.documents
-                .mapNotNull { it.toNoteModel() }
-                .sortedByDescending { it.updatedAt }
+        val notesFlow = noteDao.observeAll().map { list ->
+            list.map { it.toModel() }
         }
         return combine(notesFlow, observeAllClients()) { notes, clients ->
             val clientNamesById = clients.associate { it.id to it.clientName }
@@ -572,16 +425,8 @@ class GstRepository(
     }
 
     fun observeNotesForClient(clientId: String): Flow<List<NoteModel>> {
-        val uid = currentUid() ?: return flowOf(emptyList())
         if (clientId.isBlank()) return flowOf(emptyList())
-        val notesFlow = notesCol(uid)
-            .whereEqualTo("clientId", clientId)
-            .snapshots()
-            .map { snapshot ->
-                snapshot.documents
-                    .mapNotNull { it.toNoteModel() }
-                    .sortedByDescending { it.updatedAt }
-            }
+        val notesFlow = noteDao.observeForClient(clientId).map { list -> list.map { it.toModel() } }
         return combine(notesFlow, observeClientById(clientId)) { notes, client ->
             notes.map { note -> note.copy(linkedClientName = client?.clientName) }
         }
@@ -593,365 +438,260 @@ class GstRepository(
         description: String,
         clientId: String?
     ): Result<String> = withContext(Dispatchers.IO) {
-        val uid = requireUid()
         val cleanedTitle = title.trim().take(200)
         val cleanedDesc = description.trim().take(2000)
         if (cleanedTitle.isEmpty()) {
             return@withContext Result.failure(IllegalArgumentException("Note Title is required."))
         }
         val normalizedClientId = clientId?.trim()?.takeIf { it.isNotEmpty() }
-        val isCreate = id.isBlank()
-        val docRef = if (isCreate) notesCol(uid).document() else notesCol(uid).document(id)
-        val path = "users/$uid/notes/${docRef.id}"
 
         try {
-            if (isCreate) {
-                val payload = mapOf<String, Any?>(
-                    "title" to cleanedTitle,
-                    "description" to cleanedDesc,
-                    "clientId" to normalizedClientId,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }
-                docRef.set(payload).await()
-            } else {
-                val update = mapOf<String, Any?>(
-                    "title" to cleanedTitle,
-                    "description" to cleanedDesc,
-                    "clientId" to normalizedClientId,
-                    "updatedAt" to FieldValue.serverTimestamp()
-                )
-                docRef.update(update).await()
-            }
-            Result.success(docRef.id)
+            val now = System.currentTimeMillis()
+            val existing = if (id.isNotBlank()) noteDao.getByIdOnce(id) else null
+            val resolvedId = id.ifBlank { newId() }
+            val entity = NoteEntity(
+                id = resolvedId,
+                title = cleanedTitle,
+                description = cleanedDesc,
+                clientId = normalizedClientId,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now
+            )
+            noteDao.upsert(entity)
+            Result.success(resolvedId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            try {
-                handleFirestoreError(e, if (isCreate) OperationType.CREATE else OperationType.UPDATE, path)
-            } catch (wrapped: RuntimeException) {
-                Result.failure(wrapped)
-            }
+            Result.failure(e)
         }
     }
 
     suspend fun deleteNote(noteId: String): Result<Unit> = withContext(Dispatchers.IO) {
-        val uid = requireUid()
-        val path = "users/$uid/notes/$noteId"
         try {
-            notesCol(uid).document(noteId).delete().await()
+            noteDao.deleteById(noteId)
             Result.success(Unit)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
-            try {
-                handleFirestoreError(e, OperationType.DELETE, path)
-            } catch (wrapped: RuntimeException) {
-                Result.failure(wrapped)
-            }
+            Result.failure(e)
         }
     }
 
+    // ----- Export / backup -----
+
     suspend fun getExportRows(financialYearFilter: String? = null): List<ExportRow> = withContext(Dispatchers.IO) {
-        val uid = requireUid()
-        try {
-            val clients = clientsCol(uid).get().await().documents
-                .mapNotNull { it.toClientModel() }
-                .sortedBy { it.clientName.lowercase() }
+        val clients = clientDao.getAllOnce().map { it.toModel() }.sortedBy { it.clientName.lowercase() }
 
-            val returnsQuery = if (financialYearFilter != null) {
-                returnsCol(uid).whereEqualTo("financialYear", financialYearFilter)
+        val allReturns = if (financialYearFilter != null) {
+            gstReturnDao.getForYearOnce(financialYearFilter)
+        } else {
+            gstReturnDao.getAllOnce()
+        }.map { it.toModel() }
+
+        val returnsByClient = allReturns.groupBy { it.clientId }
+        val defaultFy = financialYearFilter ?: FinancialYearHelper.currentFinancialYear()
+
+        val rows = mutableListOf<ExportRow>()
+        for (client in clients) {
+            val clientReturns = returnsByClient[client.id].orEmpty()
+                .sortedWith(compareBy<GstReturnRecord>({ it.financialYear }, { it.monthIndex }, { it.returnType.name }))
+            val statusLabel = client.status.label
+            if (clientReturns.isEmpty()) {
+                rows.add(
+                    ExportRow(
+                        clientName = client.clientName,
+                        tradeName = client.tradeName,
+                        clientStatus = statusLabel,
+                        financialYear = defaultFy,
+                        month = "-",
+                        returnType = "-",
+                        filingStatus = "Pending",
+                        actualFilingDate = "",
+                        taxPeriod = "-",
+                        remarks = ""
+                    )
+                )
             } else {
-                returnsCol(uid)
-            }
-            val allReturns = returnsQuery.get().await().documents
-                .mapNotNull { it.toGstReturnRecord() }
-
-            val returnsByClient = allReturns.groupBy { it.clientId }
-            val defaultFy = financialYearFilter ?: FinancialYearHelper.currentFinancialYear()
-
-            val rows = mutableListOf<ExportRow>()
-            for (client in clients) {
-                val clientReturns = returnsByClient[client.id].orEmpty()
-                    .sortedWith(compareBy<GstReturnRecord>({ it.financialYear }, { it.monthIndex }, { it.returnType.name }))
-                val statusLabel = client.status.label
-                if (clientReturns.isEmpty()) {
+                for (ret in clientReturns) {
                     rows.add(
                         ExportRow(
                             clientName = client.clientName,
                             tradeName = client.tradeName,
-                            clientStatus = statusLabel,
-                            financialYear = defaultFy,
-                            month = "-",
-                            returnType = "-",
-                            filingStatus = "Pending",
-                            actualFilingDate = "",
-                            taxPeriod = "-",
-                            remarks = ""
+                            clientStatus = "$statusLabel (${client.filingFrequency.shortLabel})",
+                            financialYear = ret.financialYear,
+                            month = FinancialYearHelper.periodShortName(ret.monthIndex, client.filingFrequency),
+                            returnType = ret.returnType.displayName,
+                            filingStatus = ret.filingStatus.label,
+                            actualFilingDate = ret.actualFilingDate,
+                            taxPeriod = ret.taxPeriod,
+                            remarks = ret.remarks
                         )
                     )
-                } else {
-                    for (ret in clientReturns) {
-                        rows.add(
-                            ExportRow(
-                                clientName = client.clientName,
-                                tradeName = client.tradeName,
-                                clientStatus = "$statusLabel (${client.filingFrequency.shortLabel})",
-                                financialYear = ret.financialYear,
-                                month = FinancialYearHelper.periodShortName(ret.monthIndex, client.filingFrequency),
-                                returnType = ret.returnType.displayName,
-                                filingStatus = ret.filingStatus.label,
-                                actualFilingDate = ret.actualFilingDate,
-                                taxPeriod = ret.taxPeriod,
-                                remarks = ret.remarks
-                            )
-                        )
-                    }
                 }
             }
-            rows
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "users/$uid/clients")
         }
+        rows
     }
 
     suspend fun getAllNotesOnce(): List<NoteModel> = withContext(Dispatchers.IO) {
-        val uid = requireUid()
-        try {
-            val clientsById = clientsCol(uid).get().await().documents
-                .mapNotNull { it.toClientModel() }
-                .associate { it.id to it.clientName }
-            notesCol(uid).get().await().documents
-                .mapNotNull { it.toNoteModel() }
-                .sortedByDescending { it.updatedAt }
-                .map { note -> note.copy(linkedClientName = note.clientId?.let { clientsById[it] }) }
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "users/$uid/notes")
-        }
+        val clientsById = clientDao.getAllOnce().associate { it.id to it.clientName }
+        noteDao.getAllOnce()
+            .map { it.toModel() }
+            .map { note -> note.copy(linkedClientName = note.clientId?.let { clientsById[it] }) }
     }
 
     suspend fun buildFullBackupPayload(): FullBackupPayload = withContext(Dispatchers.IO) {
-        val uid = requireUid()
-        try {
-            val clients = clientsCol(uid).get().await().documents
-                .mapNotNull { it.toClientModel() }
-                .map { c ->
-                    BackupClientDto(
-                        id = c.id,
-                        clientName = c.clientName,
-                        tradeName = c.tradeName,
-                        status = c.status.name,
-                        mobileNumber = c.mobileNumber,
-                        filingFrequency = c.filingFrequency.name,
-                        createdAt = c.createdAt,
-                        updatedAt = c.updatedAt
-                    )
-                }
-            val returns = returnsCol(uid).get().await().documents
-                .mapNotNull { it.toGstReturnRecord() }
-                .map { r ->
-                    BackupReturnDto(
-                        id = r.id,
-                        clientId = r.clientId,
-                        financialYear = r.financialYear,
-                        monthIndex = r.monthIndex,
-                        returnType = r.returnType.name,
-                        filingStatus = r.filingStatus.name,
-                        actualFilingDate = r.actualFilingDate,
-                        taxPeriod = r.taxPeriod,
-                        remarks = r.remarks,
-                        isLocked = r.isLocked,
-                        updatedAt = r.updatedAt
-                    )
-                }
-            val notes = notesCol(uid).get().await().documents
-                .mapNotNull { it.toNoteModel() }
-                .map { n ->
-                    BackupNoteDto(
-                        id = n.id,
-                        title = n.title,
-                        description = n.description,
-                        clientId = n.clientId,
-                        createdAt = n.createdAt,
-                        updatedAt = n.updatedAt
-                    )
-                }
-            FullBackupPayload(
-                clients = clients,
-                returns = returns,
-                notes = notes
+        val clients = clientDao.getAllOnce().map { c ->
+            BackupClientDto(
+                id = c.id,
+                clientName = c.clientName,
+                tradeName = c.tradeName,
+                status = c.status,
+                mobileNumber = c.mobileNumber,
+                filingFrequency = c.filingFrequency,
+                createdAt = c.createdAt,
+                updatedAt = c.updatedAt
             )
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.LIST, "users/$uid")
         }
+        val returns = gstReturnDao.getAllOnce().map { r ->
+            BackupReturnDto(
+                id = r.id,
+                clientId = r.clientId,
+                financialYear = r.financialYear,
+                monthIndex = r.monthIndex,
+                returnType = r.returnType,
+                filingStatus = r.filingStatus,
+                actualFilingDate = r.actualFilingDate,
+                taxPeriod = r.taxPeriod,
+                remarks = r.remarks,
+                isLocked = r.isLocked,
+                updatedAt = r.updatedAt
+            )
+        }
+        val notes = noteDao.getAllOnce().map { n ->
+            BackupNoteDto(
+                id = n.id,
+                title = n.title,
+                description = n.description,
+                clientId = n.clientId,
+                createdAt = n.createdAt,
+                updatedAt = n.updatedAt
+            )
+        }
+        FullBackupPayload(clients = clients, returns = returns, notes = notes)
     }
 
     suspend fun restoreFromBackupPayload(payload: FullBackupPayload) = withContext(Dispatchers.IO) {
-        val uid = requireUid()
-        try {
-            // 1. Delete existing child docs first, then clients
-            val existingReturns = returnsCol(uid).get().await().documents
-            val existingNotes = notesCol(uid).get().await().documents
-            val existingClients = clientsCol(uid).get().await().documents
+        database.withTransaction {
+            // 1. Clear everything currently on this phone before writing the restored data.
+            gstReturnDao.deleteAll()
+            noteDao.deleteAll()
+            clientDao.deleteAll()
 
-            val deleteOps = mutableListOf<suspend (com.google.firebase.firestore.WriteBatch) -> Unit>()
-            existingReturns.forEach { doc -> deleteOps.add { it.delete(doc.reference) } }
-            existingNotes.forEach { doc -> deleteOps.add { it.delete(doc.reference) } }
-            existingClients.forEach { doc -> deleteOps.add { it.delete(doc.reference) } }
-            commitChunkedBatches(deleteOps)
-
-            // 2. Commit clients FIRST so Firestore exists() rules pass for gst_returns & linked notes
+            // 2. Clients first, remembering old id -> new id so returns/notes can relink.
             val clientIdMap = mutableMapOf<String, String>()
-            val clientOps = mutableListOf<suspend (com.google.firebase.firestore.WriteBatch) -> Unit>()
             for (dto in payload.clients) {
-                val safeId = sanitizeOrGenerateId(dto.id) { clientsCol(uid).document().id }
+                val safeId = sanitizeOrGenerateId(dto.id)
                 clientIdMap[dto.id] = safeId
-                val docRef = clientsCol(uid).document(safeId)
-                val status = ClientStatus.fromString(dto.status).name
-                val clientName = dto.clientName.trim().ifBlank { "Unnamed Client" }.take(150)
-                val tradeName = dto.tradeName.trim().take(150)
-                val mobileNumber = dto.mobileNumber.trim().take(20)
-                val filingFrequency = FilingFrequency.fromString(dto.filingFrequency).name
-                val data = mapOf(
-                    "clientName" to clientName,
-                    "tradeName" to tradeName,
-                    "status" to status,
-                    "mobileNumber" to mobileNumber,
-                    "filingFrequency" to filingFrequency,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+                clientDao.upsert(
+                    ClientEntity(
+                        id = safeId,
+                        clientName = dto.clientName.trim().ifBlank { "Unnamed Client" }.take(150),
+                        tradeName = dto.tradeName.trim().take(150),
+                        status = ClientStatus.fromString(dto.status).name,
+                        mobileNumber = dto.mobileNumber.trim().take(20),
+                        filingFrequency = FilingFrequency.fromString(dto.filingFrequency).name,
+                        createdAt = dto.createdAt,
+                        updatedAt = dto.updatedAt
+                    )
                 )
-                clientOps.add { it.set(docRef, data) }
             }
-            commitChunkedBatches(clientOps)
 
-            // 3. Commit gst_returns and notes referencing committed clients
-            val childOps = mutableListOf<suspend (com.google.firebase.firestore.WriteBatch) -> Unit>()
+            // 3. Returns and notes, referencing the (possibly remapped) client ids.
+            val returnEntities = mutableListOf<GstReturnEntity>()
             for (dto in payload.returns) {
                 val mappedClientId = clientIdMap[dto.clientId] ?: continue
                 if (dto.monthIndex !in 0..11) continue
                 val returnType = ReturnType.fromString(dto.returnType)
                 val filingStatus = FilingStatus.fromString(dto.filingStatus)
                 val fy = dto.financialYear.trim().take(12).ifBlank { FinancialYearHelper.currentFinancialYear() }
-                val docId = buildReturnDocId(mappedClientId, fy, dto.monthIndex, returnType)
-                val docRef = returnsCol(uid).document(docId)
+                val docId = buildReturnId(mappedClientId, fy, dto.monthIndex, returnType)
                 val taxPeriod = dto.taxPeriod.trim().take(40)
                     .ifBlank { FinancialYearHelper.taxPeriodLabel(fy, dto.monthIndex) }
-                val data = mapOf(
-                    "clientId" to mappedClientId,
-                    "financialYear" to fy,
-                    "monthIndex" to dto.monthIndex,
-                    "returnType" to returnType.name,
-                    "filingStatus" to filingStatus.name,
-                    "actualFilingDate" to dto.actualFilingDate.trim().take(20),
-                    "taxPeriod" to taxPeriod,
-                    "remarks" to dto.remarks.trim().take(500),
-                    "locked" to dto.isLocked,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
+                returnEntities.add(
+                    GstReturnEntity(
+                        id = docId,
+                        clientId = mappedClientId,
+                        financialYear = fy,
+                        monthIndex = dto.monthIndex,
+                        returnType = returnType.name,
+                        filingStatus = filingStatus.name,
+                        actualFilingDate = dto.actualFilingDate.trim().take(20),
+                        taxPeriod = taxPeriod,
+                        remarks = dto.remarks.trim().take(500),
+                        isLocked = dto.isLocked,
+                        createdAt = dto.updatedAt,
+                        updatedAt = dto.updatedAt
+                    )
                 )
-                childOps.add { it.set(docRef, data) }
+            }
+            if (returnEntities.isNotEmpty()) {
+                gstReturnDao.upsertAll(returnEntities)
             }
 
             for (dto in payload.notes) {
-                val safeNoteId = sanitizeOrGenerateId(dto.id) { notesCol(uid).document().id }
+                val safeNoteId = sanitizeOrGenerateId(dto.id)
                 val mappedClientId = dto.clientId?.let { clientIdMap[it] }
-                val docRef = notesCol(uid).document(safeNoteId)
-                val title = dto.title.trim().ifBlank { "Restored Note" }.take(200)
-                val desc = dto.description.trim().take(2000)
-                val data = mapOf<String, Any?>(
-                    "title" to title,
-                    "description" to desc,
-                    "clientId" to mappedClientId,
-                    "createdAt" to FieldValue.serverTimestamp(),
-                    "updatedAt" to FieldValue.serverTimestamp()
-                ).filterValues { it != null }
-                childOps.add { it.set(docRef, data) }
+                noteDao.upsert(
+                    NoteEntity(
+                        id = safeNoteId,
+                        title = dto.title.trim().ifBlank { "Restored Note" }.take(200),
+                        description = dto.description.trim().take(2000),
+                        clientId = mappedClientId,
+                        createdAt = dto.createdAt,
+                        updatedAt = dto.updatedAt
+                    )
+                )
             }
-            commitChunkedBatches(childOps)
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            handleFirestoreError(e, OperationType.WRITE, "users/$uid")
         }
     }
 
-    private fun sanitizeOrGenerateId(candidate: String, fallback: () -> String): String {
+    private fun sanitizeOrGenerateId(candidate: String): String {
         val trimmed = candidate.trim()
-        return if (trimmed.length in 1..128 && safeDocIdRegex.matches(trimmed)) trimmed else fallback()
+        return if (trimmed.length in 1..128 && safeIdRegex.matches(trimmed)) trimmed else newId()
     }
 
-    private suspend fun commitChunkedBatches(
-        operations: List<suspend (com.google.firebase.firestore.WriteBatch) -> Unit>
-    ) {
-        if (operations.isEmpty()) return
-        operations.chunked(450).forEach { chunk ->
-            val batch = firestore.batch()
-            for (op in chunk) {
-                op(batch)
-            }
-            batch.commit().await()
-        }
-    }
+    private fun ClientEntity.toModel(): ClientModel = ClientModel(
+        id = id,
+        clientName = clientName,
+        tradeName = tradeName,
+        status = ClientStatus.fromString(status),
+        mobileNumber = mobileNumber,
+        filingFrequency = FilingFrequency.fromString(filingFrequency),
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
 
-    private fun DocumentSnapshot.toClientModel(): ClientModel? {
-        val dto = toObject(FirestoreClient::class.java) ?: return null
-        val createdMillis = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            ?.toDate()?.time ?: System.currentTimeMillis()
-        val updatedMillis = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            ?.toDate()?.time ?: createdMillis
-        return ClientModel(
-            id = id,
-            clientName = dto.clientName,
-            tradeName = dto.tradeName,
-            status = ClientStatus.fromString(dto.status),
-            mobileNumber = dto.mobileNumber,
-            filingFrequency = FilingFrequency.fromString(dto.filingFrequency),
-            createdAt = createdMillis,
-            updatedAt = updatedMillis
-        )
-    }
+    private fun GstReturnEntity.toModel(): GstReturnRecord = GstReturnRecord(
+        id = id,
+        clientId = clientId,
+        financialYear = financialYear,
+        monthIndex = monthIndex,
+        returnType = ReturnType.fromString(returnType),
+        filingStatus = FilingStatus.fromString(filingStatus),
+        actualFilingDate = actualFilingDate,
+        taxPeriod = taxPeriod.ifBlank { FinancialYearHelper.taxPeriodLabel(financialYear, monthIndex) },
+        remarks = remarks,
+        isLocked = isLocked,
+        updatedAt = updatedAt
+    )
 
-    private fun DocumentSnapshot.toGstReturnRecord(): GstReturnRecord? {
-        val dto = toObject(FirestoreGstReturn::class.java) ?: return null
-        val updatedMillis = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            ?.toDate()?.time ?: System.currentTimeMillis()
-        return GstReturnRecord(
-            id = id,
-            clientId = dto.clientId,
-            financialYear = dto.financialYear,
-            monthIndex = dto.monthIndex,
-            returnType = ReturnType.fromString(dto.returnType),
-            filingStatus = FilingStatus.fromString(dto.filingStatus),
-            actualFilingDate = dto.actualFilingDate,
-            taxPeriod = dto.taxPeriod.ifBlank {
-                FinancialYearHelper.taxPeriodLabel(dto.financialYear, dto.monthIndex)
-            },
-            remarks = dto.remarks,
-            isLocked = dto.locked,
-            updatedAt = updatedMillis
-        )
-    }
-
-    private fun DocumentSnapshot.toNoteModel(): NoteModel? {
-        val dto = toObject(FirestoreNote::class.java) ?: return null
-        val createdMillis = getTimestamp("createdAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            ?.toDate()?.time ?: System.currentTimeMillis()
-        val updatedMillis = getTimestamp("updatedAt", DocumentSnapshot.ServerTimestampBehavior.ESTIMATE)
-            ?.toDate()?.time ?: createdMillis
-        return NoteModel(
-            id = id,
-            title = dto.title,
-            description = dto.description,
-            clientId = dto.clientId?.takeIf { it.isNotBlank() },
-            createdAt = createdMillis,
-            updatedAt = updatedMillis
-        )
-    }
+    private fun NoteEntity.toModel(): NoteModel = NoteModel(
+        id = id,
+        title = title,
+        description = description,
+        clientId = clientId?.takeIf { it.isNotBlank() },
+        createdAt = createdAt,
+        updatedAt = updatedAt
+    )
 }

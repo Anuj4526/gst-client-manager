@@ -16,7 +16,6 @@ import com.example.domain.model.FinancialYearHelper
 import com.example.domain.model.GstReturnRecord
 import com.example.domain.model.NoteModel
 import com.example.domain.model.ReturnType
-import com.google.firebase.firestore.FirebaseFirestoreException
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -234,22 +233,9 @@ class ClientProfileViewModel(
     }
 
     private fun handleFlowException(source: String, e: Throwable) {
-        val rootCause = if (e is CancellationException) e.cause else e
-        if (rootCause is FirebaseFirestoreException) {
-            Log.e("ClientProfileViewModel", "Sync stream error in $source: ${rootCause.code}", rootCause)
-            _syncErrorMessage.value = when (rootCause.code) {
-                FirebaseFirestoreException.Code.PERMISSION_DENIED ->
-                    "Session expired. Please sign in again."
-                FirebaseFirestoreException.Code.UNAVAILABLE ->
-                    "Offline mode active. Changes will sync automatically when connected."
-                else -> "Unable to sync right now. Please try again shortly."
-            }
-        } else if (e is CancellationException) {
-            throw e
-        } else {
-            Log.e("ClientProfileViewModel", "Unexpected stream error in $source", e)
-            _syncErrorMessage.value = "Failed to load client details."
-        }
+        if (e is CancellationException) throw e
+        Log.e("ClientProfileViewModel", "Unexpected stream error in $source", e)
+        _syncErrorMessage.value = "Failed to load client details."
     }
 
     class Factory(

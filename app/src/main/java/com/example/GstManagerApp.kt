@@ -2,24 +2,16 @@ package com.example
 
 import android.app.Application
 import com.example.data.backup.BackupExportGenerator
+import com.example.data.local.AppDatabase
 import com.example.data.preferences.AppPreferencesDataStore
 import com.example.data.repository.GstRepository
 import com.example.security.KeystoreCryptoManager
-import com.google.firebase.Firebase
-import com.google.firebase.auth.FirebaseAuth
-import com.google.firebase.auth.auth
-import com.google.firebase.firestore.FirebaseFirestore
 
 class AppContainer(application: Application) {
     val cryptoManager: KeystoreCryptoManager by lazy { KeystoreCryptoManager() }
-    val auth: FirebaseAuth by lazy { Firebase.auth }
-    val firestore: FirebaseFirestore by lazy {
-        FirebaseFirestore.getInstance(
-            application.getString(R.string.firestore_database_id)
-        )
-    }
+    val database: AppDatabase by lazy { AppDatabase.getInstance(application) }
     val preferences: AppPreferencesDataStore by lazy { AppPreferencesDataStore(application) }
-    val repository: GstRepository by lazy { GstRepository(firestore = firestore, auth = auth) }
+    val repository: GstRepository by lazy { GstRepository(database) }
     val exportGenerator: BackupExportGenerator by lazy { BackupExportGenerator(cryptoManager) }
 }
 
